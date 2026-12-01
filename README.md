@@ -161,17 +161,18 @@ bash backup.sh          # 备份：SQLite 在线快照 + 页面 + 每周源码�
 
 ## 许可证
 
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
+[![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
 
-本项目采用 **知识共享 署名-非商业性使用-相同方式共享 4.0 国际（CC BY-NC-SA 4.0）** 许可协议，完整法律文本见 [LICENSE](LICENSE)，版权与免责声明见 [NOTICE](NOTICE)。
+本项目采用 **知识共享 署名-非商业性使用 4.0 国际（CC BY-NC 4.0）** 许可协议，完整法律文本见 [LICENSE](LICENSE)，版权与免责声明见 [NOTICE](NOTICE)。
 
-简单说三件事：
+简单说两件事：
 
 | 条款 | 含义 |
 |---|---|
 | **署名（BY）** | 转载、引用、二次开发，都须注明原作者与项目地址 |
 | **非商业（NC）** | 不得用于商业目的：付费产品、商业服务、以营利为目的的再分发都不行 |
-| **相同方式共享（SA）** | 基于本项目的修改版，须以同一协议发布 |
+
+> 本协议**不限制修改后的发布协议**：他人可以基于本项目二次开发，并以自己选择的协议发布，只要仍满足署名与非商业两条。需要商业授权（解除非商业限制）请联系作者。
 
 **推荐的引用方式**（请在文末或页脚注明）：
 
@@ -179,7 +180,7 @@ bash backup.sh          # 备份：SQLite 在线快照 + 页面 + 每周源码�
 来源：pollen-map · 全国花粉过敏风险地图
 作者：tt7day
 地址：https://github.com/tt7day/pollen-map
-许可：CC BY-NC-SA 4.0
+许可：CC BY-NC 4.0
 ```
 
 网页中可直接使用这段 HTML：
@@ -187,7 +188,7 @@ bash backup.sh          # 备份：SQLite 在线快照 + 页面 + 每周源码�
 ```html
 <p>数据与图表来源：<a href="https://github.com/tt7day/pollen-map">pollen-map</a>
 by <a href="https://github.com/tt7day">tt7day</a>，许可协议
-<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></p>
+<a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a></p>
 ```
 
 需要商业授权（去掉"非商业"限制）请与作者联系。
@@ -195,4 +196,4 @@ by <a href="https://github.com/tt7day">tt7day</a>，许可协议
 **例外说明**：
 
 - 三方资源不适用本协议：ECharts 遵循 Apache-2.0；中国天气网花粉数据、阿里 DataV 地图边界数据归各自提供方所有，请遵守其条款与相关测绘规定；
-- Creative Commons 官方并不推荐将 CC 协议用于软件代码（其条款未涉及专利与源码分发细节）。若你更看重软件层面的严谨性，可改用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)，同样禁止商业用途；本项目选择 CC BY-NC-SA 4.0 是为了让"署名 + 禁商用"这件事对中文使用者更直观。
+- Creative Commons 官方并不推荐将 CC 协议用于软件代码（其条款未涉及专利与源码分发细节）。若你更看重软件层面的严谨性，可改用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)，同样禁止商业用途；本项目选择 CC BY-NC 4.0 是为了让"署名 + 禁商用"这件事对中文使用者更直观。
