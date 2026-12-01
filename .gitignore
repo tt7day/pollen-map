@@ -1,0 +1,29 @@
+# ==== 运行时生成的数据与产物（不入库）====
+pollen.db
+pollen.db-shm
+pollen.db-wal
+national_2year.json
+index.html
+mobile.html
+backup.log
+
+# ==== 三方静态资源（由 scripts/fetch-assets.sh 获取）====
+china.json
+echarts.min.js
+geo/
+
+# ==== 本地配置与凭据（切勿提交）====
+qweather.json
+.env
+*.key
+*.pem
+*.p12
+!*/qweather.json.example
+
+# ==== 系统 / 编辑器 ====
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+*.pyc

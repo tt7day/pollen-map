@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全国花粉过敏风险地图</title>
+<script src="./echarts.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; }
+  body { font-family:"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif; background:#f5f6f8; color:#1f2329; display:flex; flex-direction:column; overflow:hidden; }
+
+  /* 顶部工具栏：标题 + 播放 + 时间轴 + 速度，一行收纳 */
+  .toolbar { background:#fff; border-bottom:1px solid #e8eaee; padding:10px 16px 6px; flex:0 0 auto; }
+  .toolbar-row { display:flex; align-items:center; gap:12px; }
+  .toolbar-row h1 { font-size:16px; font-weight:700; white-space:nowrap; }
+  .toolbar-row .play { cursor:pointer; border:none; background:#1d4ed8; color:#fff; border-radius:8px; font-size:13px; padding:6px 14px; font-weight:600; white-space:nowrap; }
+  .toolbar-row .play:hover { background:#1e40af; }
+  /* 地图悬浮 HUD：返回上一级 + 当前区域 */
+  .map-hud { position:absolute; top:14px; left:16px; z-index:10; display:flex; align-items:center; gap:8px; }
+  .map-back { cursor:pointer; border:none; background:rgba(29,78,216,.9); color:#fff; font-size:12.5px; font-weight:600; border-radius:15px; padding:5px 13px; box-shadow:0 1px 4px rgba(0,0,0,.18); }
+  .map-back:hover { background:#1e40af; }
+  .map-region { font-size:12.5px; font-weight:700; color:#1d4ed8; background:rgba(255,255,255,.9); border:1px solid #e0e7ff; border-radius:15px; padding:4px 12px; box-shadow:0 1px 3px rgba(0,0,0,.08); white-space:nowrap; }
+  .speeds { display:flex; gap:4px; }
+  .speed { cursor:pointer; border:1px solid #e8eaee; background:#fff; border-radius:6px; font-size:12px; padding:5px 10px; color:#4b5563; }
+  .speed.on { background:#1d4ed8; color:#fff; border-color:#1d4ed8; font-weight:600; }
+  input[type=range] { flex:1; accent-color:#1d4ed8; height:24px; cursor:pointer; min-width:120px; }
+  .date-big { font-size:14px; font-weight:700; color:#1d4ed8; min-width:92px; text-align:center; white-space:nowrap; }
+  .ticks { display:flex; justify-content:space-between; font-size:10px; color:#9ca3af; margin:1px 4px 0; }
+
+  /* 主区：地图 + 侧栏，占满剩余高度不出屏 */
+  .layout { flex:1 1 auto; min-height:0; display:flex; gap:12px; padding:10px 14px 12px; max-width:1600px; width:100%; margin:0 auto; }
+  .map-card { flex:1.55; min-width:0; background:#fff; border:1px solid #e8eaee; border-radius:14px; padding:8px 10px; display:flex; flex-direction:column; min-height:0; position:relative; }
+  #map { flex:1 1 auto; min-height:0; border-radius:10px; }
+  .legend-row { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; flex:0 0 auto; }
+  .lg { display:flex; align-items:center; gap:5px; font-size:12px; color:#4b5563; }
+  .lg i { width:13px; height:13px; border-radius:3px; display:inline-block; }
+  .note { font-size:11px; color:#9ca3af; line-height:1.45; margin-top:5px; flex:0 0 auto; }
+
+  .side { flex:1; min-width:330px; max-width:560px; display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .panel { background:#fff; border:1px solid #e8eaee; border-radius:14px; padding:12px 14px; flex:1 1 auto; display:flex; flex-direction:column; min-height:0; }
+  .panel h2 { font-size:14px; font-weight:700; margin-bottom:4px; }
+  .sel-info { font-size:12px; color:#6b7280; margin-bottom:2px; }
+  .sel-info b { color:#1f2329; }
+  /* 地市切换 chip 行（横向滚动） */
+  .city-row { display:flex; gap:5px; overflow-x:auto; padding:2px 0 4px; flex:0 0 auto; scrollbar-width:thin; }
+  .cchip { flex:0 0 auto; cursor:pointer; font-size:11px; color:#4b5563; background:#f3f4f6; border:1px solid #e8eaee; border-radius:14px; padding:3px 11px; }
+  .cchip:hover { border-color:#93c5fd; }
+  .cchip.on { background:#1d4ed8; color:#fff; border-color:#1d4ed8; font-weight:600; }
+  #line { flex:1 1 auto; min-height:0; }
+
+  /* 春秋花粉差异说明卡 */
+  .season-card { background:#fff; border:1px solid #e8eaee; border-radius:14px; padding:10px 14px 8px; flex:0 0 auto; }
+  .season-card h2 { font-size:13px; font-weight:700; margin-bottom:6px; }
+  .season-row { display:flex; gap:8px; align-items:flex-start; margin-bottom:4px; }
+  .season-row .tag { flex:0 0 auto; width:20px; height:20px; border-radius:6px; color:#fff; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:1px; }
+  .tag.spring { background:#68b26b; }
+  .tag.autumn { background:#e8823a; }
+  .season-row .txt { font-size:12px; color:#374151; line-height:1.5; }
+  .season-note { font-size:11px; color:#9ca3af; line-height:1.45; margin-top:3px; }
+
+  @media (max-width:1020px){
+    body { overflow:auto; height:auto; }
+    .layout { flex-direction:column; }
+    #map { min-height:430px; }
+    .panel { min-height:340px; }
+    .side { max-width:none; }
+  }
+  @media (max-height:600px) and (min-width:1021px){
+    body { overflow:auto; }
+    .layout { min-height:480px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-row">
+    <h1>🌿 全国花粉过敏风险地图 · 两年全程</h1>
+    <button class="play" id="btnPlay">▶ 播放</button>
+    <input type="range" id="timeSlider" min="0" max="630" step="1" value="630">
+    <div class="date-big" id="sliderDate">2026-09-23</div>
+    <div class="speeds">
+      <button class="speed" id="sp1">慢速</button>
+      <button class="speed on" id="sp2">中速</button>
+      <button class="speed" id="sp3">快速</button>
+    </div>
+  </div>
+  <div class="ticks"><span>2025-01</span><span>2025-04</span><span>2025-07</span><span>2025-10</span><span>2026-01</span><span>2026-04</span><span>2026-07</span><span>2026-09</span></div>
+</div>
+
+<div class="layout">
+  <div class="map-card">
+    <div class="map-hud">
+      <button class="map-back" id="btnBack" style="display:none">‹ 返回全国</button>
+      <div class="map-region" id="mapRegion">全国</div>
+    </div>
+    <div id="map"></div>
+    <div class="legend-row">
+      <span class="lg"><i style="background:#bfe3ff"></i>1 很低</span>
+      <span class="lg"><i style="background:#95de64"></i>2 低</span>
+      <span class="lg"><i style="background:#ffd666"></i>3 中</span>
+      <span class="lg"><i style="background:#ff9c6e"></i>4 高</span>
+      <span class="lg"><i style="background:#ff4d4f"></i>5 很高</span>
+      <span class="lg"><i style="background:#f3f4f6;border:1px solid #e8eaee"></i>暂无公开数据</span>
+    </div>
+    <div class="note">省级综合风险等级（1–5级）：2026.8.23 起经公开监测数据校准，其后每日由中国天气网花粉频道数据自动更新（采集日之后的日期为官方预报）；更早时段按官方物候预报与关键锚点估算。悬停可看各等级参考浓度区间（木本/草本两套口径，北京2026年为容量法粒/m³），带"实测"标记处为公开报道的真实数值。折线图中橙色虚线为按上年各等级持续时间推算的预估段，仅供参考。<b>为何实测数值与等级会不一致？</b>①监测机构不同——气象局（分区多站取代表值）与医院（世纪坛，单点沉降法）各自发布，同日数值可差数倍；②口径不同——2026年起北京改用容量法"粒/m³"新标准，与旧"粒/千mm²"数值不可直接比（8粒/m³≠低风险）；③发布时间不同——部分报道值是当日8-20时滚动值，等级是全天综合定级。台湾、香港、澳门暂无公开监测数据。基于公开信息整理，仅供个人参考，不构成医疗建议。</div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h2 id="lineTitle">北京市 · 花粉风险两年对比</h2>
+      <div class="sel-info" id="selInfo">横轴：同一个年度周期（1–12月）· 灰线=2025 · 橙实线=2026（实测段）· 橙虚线=2026预估（按上年各等级持续时间推算）</div>
+      <div class="city-row" id="cityRow"></div>
+      <div id="line"></div>
+    </div>
+    <div class="season-card">
+      <h2>🌸 春秋两季花粉有何不同？</h2>
+      <div class="season-row"><span class="tag spring">春</span><div class="txt"><b>木本花粉</b>：柏、杨、柳、榆、松等树木花粉，3月中旬–4月高峰；峰形尖而短</div></div>
+      <div class="season-row"><span class="tag autumn">秋</span><div class="txt"><b>草本花粉</b>：蒿属、葎草、藜、苋等杂草花粉，8月下旬–9月中旬高峰；致敏性更强、持续更久</div></div>
+      <div class="season-note">两季官方"浓度→等级"换算标准不同，同等级≠同浓度；图上的双峰即分别来自这两类花粉。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============ 数据（由 Python 注入） ============ */
+const NAT = __NAT_DATA__;
+const CHINA_GEO = __CHINA_GEO__;
+
+/* ============ 基础配置 ============ */
+const LV = {1:'很低',2:'低',3:'中',4:'高',5:'很高'};
+const LV_COLOR = {1:'#bfe3ff',2:'#95de64',3:'#ffd666',4:'#ff9c6e',5:'#ff4d4f'};
+const LV_ALPHA = {1:'rgba(191,227,255,.6)',2:'rgba(149,222,100,.68)',3:'rgba(255,214,102,.8)',4:'rgba(255,156,110,.88)',5:'rgba(255,77,79,.95)'};
+
+/* ============ 浓度换算与实测锚点 ============ */
+/* 各等级参考浓度区间（按官方分级标准反推，估算） */
+const CONC_SPRING = {1:'≤100', 2:'101–250', 3:'251–500', 4:'501–800', 5:'>800'};  // 木本（2–5月）粒/千mm²
+const CONC_AUTUMN = {1:'≤50',  2:'51–100',  3:'101–150', 4:'151–300', 5:'>300'};  // 草本（8–10月）粒/千mm²
+const BJ26_REP = {1:'1', 2:'3.5', 3:'6', 4:'11', 5:'18'};                          // 北京2026容量法代表值 粒/m³
+
+/* 公开报道中的实测数值锚点（悬停对应日期可见） */
+const ANCHORS = {
+  '北京市': [
+    {y:2025, md:'03-22', t:'实测 ≥800 粒/千mm²（3/22–24连续很高）'},
+    {y:2025, md:'09-09', t:'实测 1836 粒/千mm²（年度峰值·世纪坛医院）'},
+    {y:2025, md:'09-13', t:'16区中9区 >300 粒/千mm²'},
+    {y:2025, md:'10-09', t:'全区 0–8 粒/千mm²（花粉季结束）'},
+    {y:2026, md:'02-23', t:'实测 128 粒/千mm²（世纪坛·沉降法）'},
+    {y:2026, md:'09-10', t:'蒿186 + 葎184 ≈370 粒/千mm²（到顶）'},
+    {y:2026, md:'09-21', t:'实测约 8 粒/m³（容量法·顺义10最高）'},
+  ],
+  '内蒙古自治区': [ {y:2026, md:'09-02', t:'呼和浩特主城区日均 147 粒/千mm²（近十年同期新高）'} ],
+  '陕西省': [ {y:2026, md:'09-01', t:'咸阳、榆林 ≥391 粒/千mm²（爆表）'} ],
+};
+
+function concText(lv, month, provName, year){
+  if(provName==='北京市' && year===2026 && month>=3 && month<=5){
+    return '约 ' + BJ26_REP[lv] + ' 粒/m³（容量法）';
+  }
+  const woody = (month>=2 && month<=5);
+  const bands = woody ? CONC_SPRING : CONC_AUTUMN;
+  const tag = (month>=8 && month<=10) ? '（草本）' : (woody ? '（木本）' : '');
+  return bands[lv] + ' 粒/千mm²' + tag + '·估算';
+}
+function anchorOf(provName, year, md){
+  const list = ANCHORS[provName];
+  if(!list) return null;
+  for(const a of list){ if(a.y===year && a.md===md) return a; }
+  return null;
+}
+const DATES = NAT.dates;                 // 全时段日期轴
+
+/* 标题与时间轴刻度随数据自动更新（原先写死 2026.9，数据每月延长后会过期） */
+(function(){
+  const fmtDot = s => s.slice(0,7).replace('-0','.').replace('-','.');
+  try {
+    document.title = '全国花粉过敏风险地图（' + fmtDot(DATES[0]) + '–' + fmtDot(DATES[DATES.length-1]) + '）';
+    const tk = document.querySelector('.ticks');
+    if (tk) {
+      const N = 8, seg = [];
+      for (let k = 0; k < N; k++) seg.push('<span>' + DATES[Math.round((DATES.length-1)*k/(N-1))].slice(0,7) + '</span>');
+      tk.innerHTML = seg.join('');
+    }
+  } catch(e) {}
+})();
+const PROV  = NAT.provinces;              // 31 省 [{n, v:[], actual}]
+const CITIES = NAT.cities || [];          // 53 城逐日序列 [{n, p, v}]
+const NO_DATA = NAT.noData || [];         // 台/港/澳
+const TODAY = NAT.today || null;          // 数据采集日（其后日期为官方预报/估算）
+const T = DATES.length;
+
+/* ============ 状态 ============ */
+let curIdx = T - 1;
+let selectedProv = '北京市';
+let selectedCity = null;                  // null = 全省
+const provMap = {};
+PROV.forEach(p => provMap[p.n] = p);
+const cityMap = {};
+CITIES.forEach(c => cityMap[c.n] = c);
+
+/* ===== 选择缓存：记住上次关闭时选中的省/市 ===== */
+const LS_KEY = 'pollen_desk_sel_v1';
+function saveSel(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify({prov:selectedProv, city:selectedCity})); }catch(e){}
+}
+function loadSel(){
+  try{
+    const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if(s && s.prov && provMap[s.prov]) selectedProv = s.prov;
+    if(s && s.city && cityMap[s.city] && cityMap[s.city].p === selectedProv) selectedCity = s.city;
+  }catch(e){}
+}
+
+/* ============ 月轴（1-12月，两年同轴） ============ */
+/* 键格式 'MM-DD'（平年365天）；2025/2026 均为平年，年内 doy 直接映射 */
+const MAXX = (function(){
+  const md = [0,31,28,31,30,31,30,31,31,30,31,30,31];
+  const xs = [];
+  for(let m=1;m<=12;m++){
+    for(let d=1;d<=md[m];d++){
+      xs.push(String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'));
+    }
+  }
+  return xs;  // 365 个 'MM-DD'
+})();
+
+/* ============ 地图（全国 ⇄ 省内地市 下钻） ============ */
+const mapChart = echarts.init(document.getElementById('map'));
+let drillProv = null;                 // 当前下钻的省（null=全国视图）
+const geoCache = {};                  // adcode → GeoJSON
+const PROV_CODE = NAT.provCode || {};
+const CITY_ALIAS = {'兴安':'乌兰浩特'};   // 盟→监测城市 别名
+
+function normName(s){ return s.replace(/(市|地区|盟|旗)$/, ''); }
+/* 省名两字简称（地图标签用） */
+function shortProv(n){
+  const s = n.replace(/(省|市|维吾尔自治区|回族自治区|壮族自治区|自治区|特别行政区)$/, '');
+  return s.slice(0,2);
+}
+function provCities(){ return CITIES.filter(c => c.p === selectedProv); }
+function findCity(geoName){
+  const n = CITY_ALIAS[normName(geoName)] || normName(geoName);
+  for(const c of provCities()){ if(normName(c.n) === n) return c; }
+  return null;
+}
+
+function provData(i){
+  const out = PROV.map(p => ({name:p.n, value:p.v[i], itemStyle:{areaColor:LV_ALPHA[p.v[i]]}}));
+  NO_DATA.forEach(n => out.push({name:n, value:null}));
+  return out;
+}
+function provCityData(i){
+  const code = PROV_CODE[drillProv];
+  const feats = (geoCache[code] && geoCache[code].features) || [];
+  return feats.map(f => {
+    const gn = f.properties.name;
+    const c = findCity(gn);
+    const v = c ? c.v[i] : null;
+    return {name:gn, value:v, itemStyle:{areaColor: v==null ? '#f3f4f6' : LV_ALPHA[v]}};
+  });
+}
+
+function fmtDate(ds){
+  const y = ds.slice(0,4), m = +ds.slice(5,7), d = +ds.slice(8,10);
+  return y + '年' + m + '月' + d + '日';
+}
+/* 日期字符串 +1 天（用于预估起点文案） */
+function nextDay(ds){
+  const y = +ds.slice(0,4), m = +ds.slice(5,7), d = +ds.slice(8,10);
+  const dt2 = new Date(y, m-1, d+1);
+  return dt2.getFullYear() + '-' + String(dt2.getMonth()+1).padStart(2,'0') + '-' + String(dt2.getDate()).padStart(2,'0');
+}
+
+function renderMap(){
+  echarts.registerMap('china', CHINA_GEO);
+  const todayIdx = TODAY ? DATES.indexOf(TODAY) : -1;   // 今日下标（其后为官方预报）
+  mapChart.setOption({
+    tooltip:{
+      trigger:'item',
+      formatter:p=>{
+        if(!p.data || p.data.value==null) return '<b>'+p.name+'</b><br>暂无公开监测数据';
+        const v = p.data.value;
+        const ds = DATES[curIdx];
+        const isFcast = (todayIdx >= 0 && curIdx > todayIdx);
+        const month = +ds.slice(5,7);
+        const year = +ds.slice(0,4);
+        const md = ds.slice(5);
+        const anc = anchorOf(p.name, year, md);
+        let html = '<b>'+p.name+'</b>（'+fmtDate(ds) + (isFcast ? ' · 官方预报' : '') + '）<br>风险等级：<b style="color:'+LV_COLOR[v]+'">'+v+' 级 · '+LV[v]+'</b>';
+        html += '<br>参考浓度：'+concText(v, month, p.name, year);
+        if(anc) html += '<br><span style="color:#cf1322">▸ '+anc.t+'</span>';
+        html += '<br><span style="color:#9ca3af">' + (PROV_CODE[p.name] ? '点击查看地市分布' : '点击查看两年同期对比') + '</span>';
+        return html;
+      }
+    },
+    series:[{
+      type:'map', map:'china', roam:true, zoom:1.15, center:[104.5,36],
+      selectedMode:'single',
+      label:{show:true,fontSize:8,color:'#374151',formatter:p=>shortProv(p.name)},
+      emphasis:{label:{fontSize:9,fontWeight:700,color:'#111',formatter:p=>shortProv(p.name)},itemStyle:{areaColor:'#fbbf24'}},
+      select:{label:{fontSize:9,fontWeight:700,color:'#fff',formatter:p=>shortProv(p.name)},itemStyle:{areaColor:'#1d4ed8',borderColor:'#fff',borderWidth:2}},
+      itemStyle:{areaColor:'#f3f4f6',borderColor:'#fff',borderWidth:1},
+      data:provData(curIdx)
+    }]
+  }, true);
+  mapChart.dispatchAction({type:'select', name:selectedProv});
+  document.getElementById('mapRegion').textContent = drillProv || '全国';
+}
+
+/* 省内地市视图 */
+function drawProvMap(){
+  const code = PROV_CODE[drillProv];
+  const todayIdx = TODAY ? DATES.indexOf(TODAY) : -1;
+  mapChart.setOption({
+    tooltip:{
+      trigger:'item',
+      formatter:p=>{
+        const c = findCity(p.name);
+        if(!c || p.data.value==null) return '<b>'+p.name+'</b><br>暂无监测城市数据';
+        const v = p.data.value;
+        const ds = DATES[curIdx];
+        const isFcast = (todayIdx >= 0 && curIdx > todayIdx);
+        const month = +ds.slice(5,7);
+        const year = +ds.slice(0,4);
+        let html = '<b>'+p.name+'</b>（'+fmtDate(ds) + (isFcast ? ' · 官方预报' : '') + '）<br>风险等级：<b style="color:'+LV_COLOR[v]+'">'+v+' 级 · '+LV[v]+'</b>';
+        html += '<br>参考浓度：'+concText(v, month, selectedProv, year);
+        html += '<br><span style="color:#9ca3af">点击查看该城市两年曲线</span>';
+        return html;
+      }
+    },
+    series:[{
+      type:'map', map:'prov_'+code, roam:true, zoom:1.05,
+      selectedMode:'single',
+      label:{show:true,fontSize:9,color:'#374151'},
+      emphasis:{label:{fontSize:10,fontWeight:700,color:'#111'},itemStyle:{areaColor:'#fbbf24'}},
+      select:{label:{fontSize:10,fontWeight:700,color:'#fff'},itemStyle:{areaColor:'#1d4ed8',borderColor:'#fff',borderWidth:2}},
+      itemStyle:{areaColor:'#f3f4f6',borderColor:'#fff',borderWidth:1},
+      data:provCityData(curIdx)
+    }]
+  }, true);
+  syncMapCitySelect();
+  document.getElementById('mapRegion').textContent = drillProv;
+}
+
+async function drillDown(provName){
+  const code = PROV_CODE[provName];
+  if(!code) return false;
+  if(!geoCache[code]){
+    try{
+      const r = await fetch('geo/' + code + '.json');
+      if(!r.ok) return false;
+      geoCache[code] = await r.json();
+    }catch(e){ return false; }
+  }
+  echarts.registerMap('prov_' + code, geoCache[code]);
+  drillProv = provName;
+  drawProvMap();
+  document.getElementById('btnBack').style.display = '';
+  return true;
+}
+function backToNational(){
+  drillProv = null;
+  renderMap();
+  document.getElementById('btnBack').style.display = 'none';
+}
+
+/* chip/地图选中态双向同步 */
+function syncMapCitySelect(){
+  if(!drillProv) return;
+  const code = PROV_CODE[drillProv];
+  const feats = (geoCache[code] && geoCache[code].features) || [];
+  mapChart.dispatchAction({type:'unselect', name:feats.map(f=>f.properties.name)});
+  if(selectedCity){
+    for(const f of feats){
+      const c = findCity(f.properties.name);
+      if(c && c.n === selectedCity){ mapChart.dispatchAction({type:'select', name:f.properties.name}); break; }
+    }
+  }
+}
+
+/* 统一点击处理（只注册一次） */
+mapChart.on('click', p=>{
+  if(!p.name) return;
+  if(drillProv){
+    const c = findCity(p.name);
+    if(c){
+      selectedCity = c.n;
+      renderCityRow(); renderLine(); saveSel();
+      mapChart.dispatchAction({type:'select', name:p.name});
+    }
+    return;
+  }
+  if(provMap[p.name]){
+    selectedProv = p.name;
+    selectedCity = null;
+    renderCityRow(); renderLine(); saveSel();
+    if(PROV_CODE[p.name]) drillDown(p.name);     // 27省下钻；直辖市仅选中
+    else { renderMap(); }
+  }
+});
+
+/* ===== 地市 chip 行 ===== */
+function renderCityRow(){
+  const row = document.getElementById('cityRow');
+  const list = CITIES.filter(c => c.p === selectedProv);
+  let html = '<button class="cchip' + (selectedCity ? '' : ' on') + '" data-c="">全省</button>';
+  list.forEach(c => {
+    html += '<button class="cchip' + (selectedCity === c.n ? ' on' : '') + '" data-c="' + c.n + '">' + c.n + '</button>';
+  });
+  row.innerHTML = html;
+  row.querySelectorAll('.cchip').forEach(b => {
+    b.addEventListener('click', () => {
+      selectedCity = b.getAttribute('data-c') || null;
+      renderCityRow();
+      renderLine();
+      saveSel();
+      syncMapCitySelect();
+    });
+  });
+  const on = row.querySelector('.cchip.on');
+  if(on) on.scrollIntoView({inline:'center', block:'nearest'});
+}
+
+function updateMap(i){
+  curIdx = i;
+  mapChart.setOption({series:[{data: drillProv ? provCityData(i) : provData(i)}]});
+  document.getElementById('sliderDate').textContent = DATES[i];
+  document.getElementById('timeSlider').value = i;
+}
+
+/* ============ 两年同轴折线 ============ */
+const lineChart = echarts.init(document.getElementById('line'));
+
+/* 提取某省某年序列：[{key:'MM-DD', value, date}]，2025全年365点，2026实测段长度随数据而定 */
+function yearSeries(p, year){
+  const s = (year===2025) ? 0 : 365;
+  const len = (year===2025) ? 365 : T-365;
+  const out = [];
+  for(let i=0;i<len;i++){
+    out.push({key:MAXX[i], value:p.v[s+i], date:DATES[s+i]});
+  }
+  return out;
+}
+
+/* ===== 2026 预估：按上年各等级持续时间推算 =====
+   方法：取上年秋季（8/1起）峰值等级及之后逐等级的持续天数（峰值级取全程时长）；
+   从今年当前等级已持续天数出发逐日重放——当前等级先补满上年同等级时长，
+   再按上年 4→3→2→1 的时长逐级下降。预估值不回升、逐日衔接。
+   注：接点随数据长度自适应（y26.length 即最后实测日），不再硬编码日期。 */
+function buildForecast(p){
+  const y25 = p.v.slice(0,365);
+  const y26 = p.v.slice(365);
+  const A0 = 212;                       // 8/1 的年内下标
+  const L = y26.length;                 // 实测末日下标 = L-1
+  const runs = [];
+  for(let i=A0;i<365;i++){
+    const last = runs[runs.length-1];
+    if(last && last.lv===y25[i]) last.dur++;
+    else runs.push({lv:y25[i], dur:1, start:i});
+  }
+  let M25=1; for(let i=A0;i<365;i++) if(y25[i]>M25) M25=y25[i];
+  let lastM=A0; for(let i=364;i>=A0;i--){ if(y25[i]===M25){ lastM=i; break; } }
+  const maxIdx = runs.findIndex(r=>r.start<=lastM && lastM<r.start+r.dur);
+  const decl = runs.slice(maxIdx).map(r=>({lv:r.lv, dur:r.dur}));
+  // 今年当前等级与已持续天数（自8/1起计）
+  const curLv = y26[L-1];
+  let R=1;
+  for(let i=L-2;i>=A0 && y26[i]===curLv;i--) R++;
+  // 在上年下降序列中定位当前等级（取最后一次出现=下降段）
+  let m=-1;
+  for(let k=0;k<decl.length;k++) if(decl[k].lv===curLv) m=k;
+  let lv, rem, k;
+  if(m>=0){ lv=curLv; k=m; rem=Math.max(0, decl[m].dur-R); }
+  else{ lv=curLv; k=-1; rem=2; }        // 罕见：上年无此等级，短暂维持后回落
+  const fc = new Array(365).fill(null);
+  for(let i=L;i<365;i++){
+    if(rem<=0){
+      let nk=k;
+      while(nk+1<decl.length && decl[nk+1].lv>=lv) nk++;
+      if(nk+1<decl.length){ k=nk+1; lv=decl[k].lv; rem=decl[k].dur; }
+      else{ lv=Math.max(1,lv-1); rem=(lv===1)?9999:3; }
+    }
+    fc[i]=lv; rem--;
+  }
+  fc[L-1]=curLv;   // 接续点 = 最后实测日
+  return fc;
+}
+
+/* ===== 滑动平均平滑：消除等级台阶的直上直下 =====
+   ±w 天窗口均值；端点收缩窗口；预估段与实测段拼接后整体平滑，接缝自然过渡。
+   toFixed(2) 数值保留原始等级，tooltip 用原始值展示。 */
+function movingAvg(arr, w){
+  const n = arr.length;
+  const out = new Array(n).fill(null);
+  for(let i=0;i<n;i++){
+    if(arr[i]==null) continue;
+    let s=0, c=0;
+    for(let j=Math.max(0,i-w); j<=Math.min(n-1,i+w); j++){
+      if(arr[j]!=null){ s+=arr[j]; c++; }
+    }
+    out[i] = c ? +(s/c).toFixed(2) : null;
+  }
+  return out;
+}
+
+function anchorIn(list, year, md){
+  for(const a of list){ if(a.y===year && a.md===md) return a; }
+  return null;
+}
+function anchorListFor(){
+  const list = ANCHORS[selectedProv] || [];
+  if(!selectedCity) return list;
+  return list.filter(a => a.t.indexOf(selectedCity) >= 0 || selectedCity === '北京');
+}
+
+function renderLine(){
+  const info = document.getElementById('selInfo');
+  const p = selectedCity ? cityMap[selectedCity] : provMap[selectedProv];
+  const titleName = selectedCity || selectedProv;
+  document.getElementById('lineTitle').textContent = titleName + ' · 花粉风险两年对比';
+  if(!p){
+    info.innerHTML = '当前选中：<b>'+titleName+'</b> · 暂无公开监测数据';
+    lineChart.clear();
+    lineChart.setOption({title:{text:'该区域暂无公开监测数据',left:'center',top:'middle',textStyle:{fontSize:13,color:'#9ca3af',fontWeight:400}}});
+    return;
+  }
+  info.innerHTML = (function(){
+    const dEnd = DATES[T-1];             // 数据轴末日（实况+官方预报）
+    const dFc  = dEnd ? nextDay(dEnd) : '';
+    let seg = '<b style="color:#f59e0b">橙实线=2026实测</b>（至' + (+TODAY.slice(5,7)) + '/' + (+TODAY.slice(8,10)) + '）';
+    if(dEnd > TODAY) seg += '·<b style="color:#f59e0b">含官方预报</b>（至' + (+dEnd.slice(5,7)) + '/' + (+dEnd.slice(8,10)) + '）';
+    seg += '· <b style="color:#f59e0b">橙虚线=2026预估</b>（' + (+dFc.slice(5,7)) + '/' + (+dFc.slice(8,10)) + '起，按上年各等级持续时间推算）';
+    return '横轴：同一个年度周期（1–12月）· <b style="color:#9ca3af">灰线=2025</b> · ' + seg;
+  })();
+
+  const s25 = yearSeries(p, 2025);
+  const s26 = yearSeries(p, 2026);
+  const y25 = s25.map(o=>o.value);
+  const y26 = s26.map(o=>o.value);
+  const d25 = s25.map(o=>o.date);
+  const d26 = s26.map(o=>o.date);
+  const xData = MAXX;
+
+  /* 预估段：按上年秋季各等级持续时间重放（见 buildForecast） */
+  const fcastSeriesData = buildForecast(p);
+
+  /* 平滑：2026实测+预估拼接后整体 ±3 天滑动平均（接缝一起平滑，无直上直下）；2025 单独平滑 */
+  const W = 3;
+  const joined26 = y26.concat(fcastSeriesData.slice(y26.length));   // 365 长度，前段实测后段预估
+  const smooth26 = movingAvg(joined26, W);
+  const y26Draw = smooth26.slice(0, y26.length);                    // 实测段绘制值（与x轴0..L-1对齐）
+  const y25Draw = movingAvg(y25, W);                                // 365点
+  /* 预估段绘制值：必须回到完整365轴（接点前为null），否则ECharts会把短数组错位画到年初 */
+  const fcDraw = new Array(365).fill(null);
+  for(let i=y26.length-1;i<365;i++) fcDraw[i] = smooth26[i];        // 含接点（最后实测日）
+
+  lineChart.setOption({
+    tooltip:{
+      trigger:'axis',
+      formatter: ps => {
+        const key = ps[0].axisValue;   // 'MM-DD'
+        const month = +key.slice(0,2);
+        let html = '<b>' + month + '月' + (+key.slice(3)) + '日</b><br>';
+        ps.forEach(q => {
+          const i = q.dataIndex;                    // fcDraw 已回到完整365轴，索引即年内下标
+          if(q.seriesName === '2026预估'){
+            const rawAct = (i < y26.length) ? y26[i] : null;   // 接点属实测
+            const v = rawAct != null ? rawAct : fcastSeriesData[i];
+            if(v==null) return;
+            html += q.marker + ' 2026' + (rawAct!=null?'实测':'预估') + '：' + v + ' 级 · ' + LV[v] + '<br>';
+            return;
+          }
+          if(q.seriesName==='2025年'){
+            const v = y25[i];
+            if(v==null) return;
+            const anc = anchorIn(anchorListFor(), 2025, key);
+            html += q.marker + ' 2025年：' + v + ' 级 · ' + LV[v] + ' <span style="color:#9ca3af">｜' + concText(v, month, selectedProv, 2025) + '</span>';
+            if(anc) html += '<br><span style="color:#cf1322">▸ ' + anc.t + '</span>';
+            html += '<br>';
+          } else {
+            const v = y26[i];
+            if(v==null) return;
+            const anc = anchorIn(anchorListFor(), 2026, key);
+            const isF = (d26[i] > TODAY);          // 官方预报日
+            html += q.marker + ' 2026年' + (isF?'<span style="color:#2563eb">预报</span>':'') + '：' + v + ' 级 · ' + LV[v] + ' <span style="color:#9ca3af">｜' + concText(v, month, selectedProv, 2026) + '</span>';
+            if(anc) html += '<br><span style="color:#cf1322">▸ ' + anc.t + '</span>';
+            html += '<br>';
+          }
+        });
+        return html;
+      }
+    },
+    legend:{data:['2025年','2026年','2026预估'],top:4,right:8,itemWidth:22,itemHeight:4,textStyle:{fontSize:11}},
+    grid:{left:40,right:16,top:36,bottom:30},
+    xAxis:{
+      type:'category', data:xData, boundaryGap:false,
+      axisLabel:{
+        interval: idx => +xData[idx].slice(3) === 1,   // 每月1日出标签
+        formatter: v => (+v.slice(0,2)) + '月',
+        fontSize:10, color:'#6b7280'
+      },
+      axisTick:{show:false}, axisLine:{lineStyle:{color:'#e8eaee'}}
+    },
+    yAxis:{
+      type:'value', min:1, max:5, interval:1,
+      axisLabel:{formatter:v=>LV[v],color:'#6b7280',fontSize:10},
+      splitLine:{lineStyle:{color:'#f3f4f6'}}
+    },
+    series:[
+      {
+        name:'2025年', type:'line', data:y25Draw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2,color:'#9ca3af'},
+        itemStyle:{color:'#9ca3af'},
+        areaStyle:{color:'rgba(156,163,175,.10)'},
+        markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#d1d5db'},
+          label:{fontSize:9,color:'#9ca3af',formatter:'{b}'},
+          data:[{yAxis:3,name:'中(3级)'}]},
+        markPoint:{
+          data: (function(){
+            const pts = [];
+            const list = anchorListFor();
+            list.forEach(a=>{ if(a.y===2025) pts.push({coord:[a.md, y25[MAXX.indexOf(a.md)]], symbol:'pin', symbolSize:34, itemStyle:{color:'#cf1322'}, label:{fontSize:8,color:'#fff',formatter:'实测'}}); });
+            return pts;
+          })()
+        }
+      },
+      {
+        name:'2026年', type:'line', data:y26Draw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2.5,color:'#f59e0b'},
+        itemStyle:{color:'#f59e0b'},
+        areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:'rgba(245,158,11,.22)'},{offset:1,color:'rgba(245,158,11,.02)'}]}},
+        markPoint:{
+          data: (function(){
+            const pts = [];
+            s26.forEach((o,i)=>{ if(o.value>=5 && (i===0 || s26[i-1].value<5)) pts.push({coord:[o.key,5],itemStyle:{color:'#cf1322'},label:{fontSize:9,color:'#fff',formatter:'很高'}}); });
+            return pts.slice(0,3);
+          })().concat((function(){
+            const pts = [];
+            const list = anchorListFor();
+            list.forEach(a=>{ if(a.y===2026) pts.push({coord:[a.md, y26[MAXX.indexOf(a.md)]], symbol:'pin', symbolSize:34, itemStyle:{color:'#cf1322'}, label:{fontSize:8,color:'#fff',formatter:'实测'}}); });
+            return pts;
+          })())
+        }
+      },
+      {
+        name:'2026预估', type:'line', data:fcDraw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2, color:'#f59e0b', type:'dashed'},
+        itemStyle:{color:'#f59e0b', opacity:.75},
+        markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#fbbf24',opacity:.6},
+          label:{fontSize:9,color:'#b45309',position:'insideStartTop'},
+          data:[{xAxis:MAXX[s26.length], name:(function(){
+            const dEnd = s26[s26.length-1].date;
+            const dFc = nextDay(dEnd);
+            return (+dFc.slice(5,7)) + '/' + (+dFc.slice(8,10)) + '起为预估';
+          })()}]}
+      }
+    ]
+  }, true);
+}
+
+/* ============ 时间轴交互 ============ */
+const slider = document.getElementById('timeSlider');
+slider.addEventListener('input', e => { pause(); updateMap(+e.target.value); });
+
+let playing = false, timer = null, speedMs = 90;
+const btnPlay = document.getElementById('btnPlay');
+function pause(){ if(playing){ playing=false; clearInterval(timer); btnPlay.textContent='▶ 播放'; } }
+btnPlay.addEventListener('click', ()=>{
+  if(playing){ pause(); return; }
+  playing = true; btnPlay.textContent='⏸ 暂停';
+  let i = curIdx>=T-1 ? 0 : curIdx+1;
+  updateMap(i);
+  timer = setInterval(()=>{
+    i++;
+    if(i>=T){ pause(); return; }
+    updateMap(i);
+  }, speedMs);
+});
+document.getElementById('sp1').addEventListener('click', ()=>{ setSpeed(document.getElementById('sp1'), 200); });
+document.getElementById('sp2').addEventListener('click', ()=>{ setSpeed(document.getElementById('sp2'), 90); });
+document.getElementById('sp3').addEventListener('click', ()=>{ setSpeed(document.getElementById('sp3'), 35); });
+function setSpeed(btn, ms){
+  speedMs = ms;
+  document.querySelectorAll('.speed').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  if(playing){ clearInterval(timer); timer = setInterval(()=>{ curIdx++; if(curIdx>=T){ pause(); curIdx=T-1; return; } updateMap(curIdx); }, speedMs); }
+}
+
+/* ============ 初始化 ============ */
+loadSel();                                  /* 恢复上次关闭时选中的省/市 */
+document.getElementById('btnBack').addEventListener('click', backToNational);
+/* 滑块上限随数据天数自适应（数据每日增长） */
+slider.max = T - 1;
+curIdx = T - 1;
+try{ renderMap(); }catch(err){
+  document.getElementById('map').innerHTML = '<p style="padding:40px;color:#9ca3af">地图初始化失败：'+err+'</p>';
+}
+renderCityRow();
+renderLine();
+updateMap(curIdx);
+/* 缓存省可下钻 → 自动进入该省地市视图 */
+if(PROV_CODE[selectedProv]) drillDown(selectedProv);
+window.addEventListener('resize',()=>{mapChart.resize();lineChart.resize();});
+</script>
+</body>
+</html>

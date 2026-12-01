@@ -1,0 +1,26 @@
+# pollen-map 花粉过敏风险地图
+# 说明：代码与数据全部落在宿主机当前目录（挂载为容器内 /app），
+#       改代码/改模板后只需 `docker compose restart`，无需重新 build，数据零丢失。
+#       对外入口交给宿主机 nginx（见 deploy/nginx-pollen-map.conf）。
+services:
+  pollen-map:
+    build: .
+    image: pollen-map:latest
+    container_name: pollen-map
+    restart: unless-stopped
+    working_dir: /app
+    command: python server.py
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "9032"
+    ports:
+      # 只绑本机，公网访问交给 nginx 反代
+      - "127.0.0.1:9032:9032"
+    volumes:
+      - ./:/app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9032/api/status', timeout=5).status==200 else 1)"]
+      interval: 5m
+      timeout: 10s
+      retries: 3
+      start_period: 60s
