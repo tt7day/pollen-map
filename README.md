@@ -163,7 +163,7 @@ bash backup.sh          # 备份：SQLite 在线快照 + 页面 + 每周源码�
 
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
 
-本项目采用 **知识共享 署名-非商业性使用-相同方式共享 4.0 国际（CC BY-NC-SA 4.0）** 许可协议，完整法律文本见 [LICENSE](LICENSE)。
+本项目采用 **知识共享 署名-非商业性使用-相同方式共享 4.0 国际（CC BY-NC-SA 4.0）** 许可协议，完整法律文本见 [LICENSE](LICENSE)，版权与免责声明见 [NOTICE](NOTICE)。
 
 简单说三件事：
 
