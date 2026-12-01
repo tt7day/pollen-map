@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>花粉地图 · 手机版</title>
+<script src="./echarts.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif; background:#f2f4f7; color:#1f2329;
+         display:flex; flex-direction:column; overflow:hidden; }
+
+  /* 顶栏：紧凑两行 */
+  .topbar { flex:0 0 auto; background:#1d4ed8; color:#fff; padding:8px 12px 6px; padding-top:calc(6px + env(safe-area-inset-top)); }
+  .row1 { display:flex; align-items:center; justify-content:space-between; }
+  .row1 h1 { font-size:15px; font-weight:700; letter-spacing:.5px; }
+  .btn-back { flex:0 0 auto; border:none; background:rgba(255,255,255,.22); color:#fff; font-size:12px; font-weight:600; border-radius:8px; padding:4px 10px; }
+  .prov-chip { font-size:12px; background:rgba(255,255,255,.18); border-radius:20px; padding:3px 12px; max-width:40%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row2 { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .date-big { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; min-width:82px; text-align:center; background:rgba(255,255,255,.15); border-radius:7px; padding:4px 4px; }
+  .btn-play { border:none; background:rgba(255,255,255,.92); color:#1d4ed8; font-weight:700; font-size:12px; border-radius:7px; padding:7px 12px; }
+  input[type=range] { flex:1; accent-color:#fff; height:26px; min-width:0; }
+  .lv-chip { font-size:12px; font-weight:700; color:#1d4ed8; background:#fff; border-radius:7px; padding:5px 9px; white-space:nowrap; }
+  .ticks { display:flex; justify-content:space-between; font-size:8.5px; color:rgba(255,255,255,.6); margin:2px 4px 0; }
+
+  /* 主区：地图上 + 折线下，一屏收纳 */
+  .main { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:4px; padding:4px 5px 3px; }
+
+  .map-card { flex:1.32 1 0; min-height:0; background:#fff; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; position:relative; }
+  #map { flex:1 1 auto; min-height:0; }
+  /* 地图悬浮 HUD：返回上一级 + 当前区域 */
+  .map-hud { position:absolute; top:7px; left:8px; z-index:10; display:flex; align-items:center; gap:6px; }
+  .map-back { border:none; background:rgba(29,78,216,.9); color:#fff; font-size:11.5px; font-weight:600; border-radius:14px; padding:5px 11px; box-shadow:0 1px 4px rgba(0,0,0,.18); }
+  .map-region { font-size:11.5px; font-weight:700; color:#1d4ed8; background:rgba(255,255,255,.88); border-radius:14px; padding:5px 11px; box-shadow:0 1px 4px rgba(0,0,0,.10); white-space:nowrap; }
+  .legend-row { display:flex; gap:5px; flex-wrap:nowrap; justify-content:center; padding:1px 8px 4px; flex:0 0 auto; }
+  .lg { display:flex; align-items:center; gap:3px; font-size:10px; color:#4b5563; white-space:nowrap; }
+  .lg i { width:10px; height:10px; border-radius:2.5px; display:inline-block; }
+
+  .line-card { flex:1 1 0; min-height:0; background:#fff; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .chart-head { flex:0 0 auto; padding:7px 12px 0; display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+  .chart-head h2 { font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chart-head .sub { font-size:9px; color:#9ca3af; white-space:nowrap; }
+  /* 地市切换 chip 行（横向滚动） */
+  .city-row { flex:0 0 auto; display:flex; gap:5px; overflow-x:auto; padding:5px 10px 2px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+  .city-row::-webkit-scrollbar { display:none; }
+  .cchip { flex:0 0 auto; font-size:10.5px; color:#4b5563; background:#f3f4f6; border:1px solid #e8eaee; border-radius:14px; padding:3px 10px; }
+  .cchip.on { background:#1d4ed8; color:#fff; border-color:#1d4ed8; font-weight:600; }
+  #line { flex:1 1 auto; min-height:0; }
+
+  .foot-note { flex:0 0 auto; font-size:9.5px; color:#9ca3af; text-align:center; padding:0 10px 4px; line-height:1.4;
+               padding-bottom:calc(2px + env(safe-area-inset-bottom)); }
+  .foot-note b { color:#6b7280; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="row1">
+    <h1>🌿 花粉风险地图</h1>
+    <div class="prov-chip" id="provChip">北京市</div>
+  </div>
+  <div class="row2">
+    <div class="date-big" id="sliderDate">--</div>
+    <button class="btn-play" id="btnPlay">▶ 播放</button>
+    <input type="range" id="timeSlider" min="0" max="631" step="1" value="631">
+    <div class="lv-chip" id="lvChip">实况</div>
+  </div>
+  <div class="ticks"><span>25-01</span><span>25-04</span><span>25-07</span><span>25-10</span><span>26-01</span><span>26-04</span><span>26-07</span><span>26-09</span></div>
+</div>
+
+<div class="main">
+  <div class="map-card">
+    <div class="map-hud">
+      <button class="map-back" id="btnBack" style="display:none">‹ 全国</button>
+      <div class="map-region" id="mapRegion">全国</div>
+    </div>
+    <div id="map"></div>
+    <div class="legend-row">
+      <span class="lg"><i style="background:#bfe3ff"></i>1很低</span>
+      <span class="lg"><i style="background:#95de64"></i>2低</span>
+      <span class="lg"><i style="background:#ffd666"></i>3中</span>
+      <span class="lg"><i style="background:#ff9c6e"></i>4高</span>
+      <span class="lg"><i style="background:#ff4d4f"></i>5很高</span>
+      <span class="lg"><i style="background:#f3f4f6;border:1px solid #e8eaee"></i>暂无</span>
+    </div>
+  </div>
+
+  <div class="line-card">
+    <div class="chart-head">
+      <h2 id="lineTitle">北京市 · 两年对比</h2>
+      <div class="sub">灰=2025 橙=2026 虚线=预估</div>
+    </div>
+    <div class="city-row" id="cityRow"></div>
+    <div id="line"></div>
+  </div>
+
+  <div class="foot-note">点地图选省 · 点折线看当日数据 · 春=木本(3-4月峰) 秋=草本(8-9月峰) · 每日自动更新 · 仅供个人参考</div>
+</div>
+
+<script>
+/* ============ 数据（由 Python 注入，与桌面版同源） ============ */
+const NAT = __NAT_DATA__;
+const CHINA_GEO = __CHINA_GEO__;
+
+/* ============ 基础配置 ============ */
+const LV = {1:'很低',2:'低',3:'中',4:'高',5:'很高'};
+const LV_COLOR = {1:'#bfe3ff',2:'#95de64',3:'#ffd666',4:'#ff9c6e',5:'#ff4d4f'};
+const LV_ALPHA = {1:'rgba(191,227,255,.6)',2:'rgba(149,222,100,.68)',3:'rgba(255,214,102,.8)',4:'rgba(255,156,110,.88)',5:'rgba(255,77,79,.95)'};
+
+const CONC_SPRING = {1:'≤100', 2:'101–250', 3:'251–500', 4:'501–800', 5:'>800'};
+const CONC_AUTUMN = {1:'≤50',  2:'51–100',  3:'101–150', 4:'151–300', 5:'>300'};
+const BJ26_REP = {1:'1', 2:'3.5', 3:'6', 4:'11', 5:'18'};
+
+const ANCHORS = {
+  '北京市': [
+    {y:2025, md:'03-22', t:'实测 ≥800 粒/千mm²（3/22–24连续很高）'},
+    {y:2025, md:'09-09', t:'实测 1836 粒/千mm²（年度峰值·世纪坛医院）'},
+    {y:2025, md:'09-13', t:'16区中9区 >300 粒/千mm²'},
+    {y:2025, md:'10-09', t:'全区 0–8 粒/千mm²（花粉季结束）'},
+    {y:2026, md:'02-23', t:'实测 128 粒/千mm²（世纪坛·沉降法）'},
+    {y:2026, md:'09-10', t:'蒿186 + 葎184 ≈370 粒/千mm²（到顶）'},
+    {y:2026, md:'09-21', t:'实测约 8 粒/m³（容量法·顺义10最高）'},
+  ],
+  '内蒙古自治区': [ {y:2026, md:'09-02', t:'呼和浩特主城区日均 147 粒/千mm²（近十年同期新高）'} ],
+  '陕西省': [ {y:2026, md:'09-01', t:'咸阳、榆林 ≥391 粒/千mm²（爆表）'} ],
+};
+
+const DATES = NAT.dates;
+/* 标题随数据自动更新，避免写死日期过期 */
+try {
+  const fmtDot = s => s.slice(0,7).replace('-0','.').replace('-','.');
+  document.title = '花粉地图 · 手机版（' + fmtDot(DATES[0]) + '–' + fmtDot(DATES[DATES.length-1]) + '）';
+} catch(e) {}
+const PROV  = NAT.provinces;
+const CITIES = NAT.cities || [];          // 53 城逐日序列 [{n, p, v}]
+const NO_DATA = NAT.noData || [];
+const TODAY = NAT.today || null;
+const T = DATES.length;
+
+let curIdx = T - 1;
+let selectedProv = '北京市';
+let selectedCity = null;                  // null = 全省（省级序列）
+const provMap = {};
+PROV.forEach(p => provMap[p.n] = p);
+const cityMap = {};
+CITIES.forEach(c => cityMap[c.n] = c);
+
+/* ===== 选择缓存：记住上次关闭时选中的省/市 ===== */
+const LS_KEY = 'pollen_h5_sel_v1';
+function saveSel(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify({prov:selectedProv, city:selectedCity})); }catch(e){}
+}
+function loadSel(){
+  try{
+    const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if(s && s.prov && provMap[s.prov]) selectedProv = s.prov;
+    if(s && s.city && cityMap[s.city] && cityMap[s.city].p === selectedProv) selectedCity = s.city;
+  }catch(e){}
+}
+
+const MAXX = (function(){
+  const md = [0,31,28,31,30,31,30,31,31,30,31,30,31];
+  const xs = [];
+  for(let m=1;m<=12;m++){ for(let d=1;d<=md[m];d++){ xs.push(String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')); } }
+  return xs;
+})();
+
+function fmtDate(ds){
+  const y = ds.slice(0,4), m = +ds.slice(5,7), d = +ds.slice(8,10);
+  return y + '年' + m + '月' + d + '日';
+}
+function nextDay(ds){
+  const y = +ds.slice(0,4), m = +ds.slice(5,7), d = +ds.slice(8,10);
+  const dt2 = new Date(y, m-1, d+1);
+  return dt2.getFullYear() + '-' + String(dt2.getMonth()+1).padStart(2,'0') + '-' + String(dt2.getDate()).padStart(2,'0');
+}
+function concText(lv, month, provName, year){
+  if(provName==='北京市' && year===2026 && month>=3 && month<=5){
+    return '约 ' + BJ26_REP[lv] + ' 粒/m³（容量法）';
+  }
+  const woody = (month>=2 && month<=5);
+  const bands = woody ? CONC_SPRING : CONC_AUTUMN;
+  const tag = (month>=8 && month<=10) ? '（草本）' : (woody ? '（木本）' : '');
+  return bands[lv] + ' 粒/千mm²' + tag + '·估算';
+}
+function anchorOf(provName, year, md){
+  const list = ANCHORS[provName];
+  if(!list) return null;
+  for(const a of list){ if(a.y===year && a.md===md) return a; }
+  return null;
+}
+function anchorIn(list, year, md){
+  for(const a of list){ if(a.y===year && a.md===md) return a; }
+  return null;
+}
+
+/* ============ 地图：全国视图 ⇄ 省内地市视图（下钻），禁缩放，点击交互 ============ */
+const mapChart = echarts.init(document.getElementById('map'));
+let drillProv = null;                 // 当前下钻的省（null=全国视图）
+const geoCache = {};                  // adcode → GeoJSON
+const PROV_CODE = NAT.provCode || {};
+const CITY_ALIAS = {'兴安':'乌兰浩特'};   // 盟→监测城市 别名
+
+function mapZoom(){
+  const el = document.getElementById('map');
+  const aspect = el.clientWidth / Math.max(1, el.clientHeight);
+  return Math.min(1.6, Math.max(1.0, 1.04 * aspect));
+}
+function normName(s){ return s.replace(/(市|地区|盟|旗)$/, ''); }
+/* 省名两字简称（地图标签用） */
+function shortProv(n){
+  const s = n.replace(/(省|市|维吾尔自治区|回族自治区|壮族自治区|自治区|特别行政区)$/, '');
+  return s.slice(0,2);
+}
+function provCities(){ return CITIES.filter(c => c.p === selectedProv); }
+function findCity(geoName){
+  const n = CITY_ALIAS[normName(geoName)] || normName(geoName);
+  for(const c of provCities()){ if(normName(c.n) === n) return c; }
+  return null;
+}
+
+function provData(i){
+  const out = PROV.map(p => ({name:p.n, value:p.v[i], itemStyle:{areaColor:LV_ALPHA[p.v[i]]}}));
+  NO_DATA.forEach(n => out.push({name:n, value:null}));
+  return out;
+}
+function provCityData(i){
+  const code = PROV_CODE[drillProv];
+  const feats = (geoCache[code] && geoCache[code].features) || [];
+  return feats.map(f => {
+    const gn = f.properties.name;
+    const c = findCity(gn);
+    const v = c ? c.v[i] : null;
+    return {name:gn, value:v, itemStyle:{areaColor: v==null ? '#f3f4f6' : LV_ALPHA[v]}};
+  });
+}
+
+/* 全国视图 */
+function renderMap(){
+  echarts.registerMap('china', CHINA_GEO);
+  const todayIdx = TODAY ? DATES.indexOf(TODAY) : -1;
+  mapChart.setOption({
+    tooltip:{
+      trigger:'item', confine:true, textStyle:{fontSize:11},
+      formatter:p=>{
+        if(!p.data || p.data.value==null) return '<b>'+p.name+'</b><br>暂无公开监测数据';
+        const v = p.data.value;
+        const ds = DATES[curIdx];
+        const isFcast = (todayIdx >= 0 && curIdx > todayIdx);
+        const month = +ds.slice(5,7);
+        const year = +ds.slice(0,4);
+        const anc = anchorOf(p.name, year, ds.slice(5));
+        let html = '<b>'+p.name+'</b>（'+fmtDate(ds) + (isFcast ? ' · 官方预报' : '') + '）<br>风险：<b style="color:'+LV_COLOR[v]+'">'+v+' 级 · '+LV[v]+'</b>';
+        html += '<br>参考浓度：'+concText(v, month, p.name, year);
+        if(anc) html += '<br><span style="color:#cf1322">▸ '+anc.t+'</span>';
+        html += '<br><span style="color:#9ca3af">' + (PROV_CODE[p.name] ? '点击查看地市分布' : '点击选中该省') + '</span>';
+        return html;
+      }
+    },
+    series:[{
+      type:'map', map:'china',
+      roam:false,
+      zoom:mapZoom(), center:[104.5,36.8],
+      selectedMode:'single', select:{label:{fontSize:6,fontWeight:700,color:'#fff',formatter:p=>shortProv(p.name)},itemStyle:{areaColor:'#1d4ed8',borderColor:'#fff',borderWidth:1.5}},
+      label:{show:true,fontSize:5.5,color:'#374151',formatter:p=>shortProv(p.name)},
+      emphasis:{label:{fontSize:6,fontWeight:700,color:'#111',formatter:p=>shortProv(p.name)},itemStyle:{areaColor:'#fbbf24'}},
+      itemStyle:{areaColor:'#f3f4f6',borderColor:'#fff',borderWidth:1},
+      data:provData(curIdx)
+    }]
+  }, true);
+  mapChart.dispatchAction({type:'select', name:selectedProv});
+  document.getElementById('mapRegion').textContent = drillProv || '全国';
+}
+
+/* 省内地市视图 */
+function drawProvMap(){
+  const code = PROV_CODE[drillProv];
+  const todayIdx = TODAY ? DATES.indexOf(TODAY) : -1;
+  mapChart.setOption({
+    tooltip:{
+      trigger:'item', confine:true, textStyle:{fontSize:11},
+      formatter:p=>{
+        const c = findCity(p.name);
+        if(!c || p.data.value==null) return '<b>'+p.name+'</b><br>暂无监测城市数据';
+        const v = p.data.value;
+        const ds = DATES[curIdx];
+        const isFcast = (todayIdx >= 0 && curIdx > todayIdx);
+        const month = +ds.slice(5,7);
+        const year = +ds.slice(0,4);
+        let html = '<b>'+p.name+'</b>（'+fmtDate(ds) + (isFcast ? ' · 官方预报' : '') + '）<br>风险：<b style="color:'+LV_COLOR[v]+'">'+v+' 级 · '+LV[v]+'</b>';
+        html += '<br>参考浓度：'+concText(v, month, selectedProv, year);
+        html += '<br><span style="color:#9ca3af">点击查看该城市两年曲线</span>';
+        return html;
+      }
+    },
+    series:[{
+      type:'map', map:'prov_'+code,
+      roam:false, zoom:1.02,
+      selectedMode:'single', select:{label:{fontSize:7,fontWeight:700,color:'#fff'},itemStyle:{areaColor:'#1d4ed8',borderColor:'#fff',borderWidth:1.5}},
+      label:{show:true,fontSize:6,color:'#374151'},
+      emphasis:{label:{fontSize:7,fontWeight:700,color:'#111'},itemStyle:{areaColor:'#fbbf24'}},
+      itemStyle:{areaColor:'#f3f4f6',borderColor:'#fff',borderWidth:1},
+      data:provCityData(curIdx)
+    }]
+  }, true);
+  document.getElementById('mapRegion').textContent = drillProv;
+  /* 高亮当前选中城市 */
+  if(selectedCity){
+    const c = findCity(selectedCity);
+    /* 找到 geo 中对应名称 */
+    const feats = (geoCache[code] && geoCache[code].features) || [];
+    for(const f of feats){ if(findCity(f.properties.name) && normName(f.properties.name) === normName(selectedCity)) {
+      mapChart.dispatchAction({type:'select', name:f.properties.name}); break; } }
+  }
+}
+
+async function drillDown(provName){
+  const code = PROV_CODE[provName];
+  if(!code) return false;
+  if(!geoCache[code]){
+    try{
+      const r = await fetch('geo/' + code + '.json');
+      if(!r.ok) return false;
+      geoCache[code] = await r.json();
+    }catch(e){ return false; }
+  }
+  echarts.registerMap('prov_' + code, geoCache[code]);
+  drillProv = provName;
+  drawProvMap();
+  document.getElementById('btnBack').style.display = '';
+  return true;
+}
+function backToNational(){
+  drillProv = null;
+  renderMap();
+  document.getElementById('btnBack').style.display = 'none';
+}
+
+/* 统一点击处理（只注册一次） */
+mapChart.on('click', p=>{
+  if(!p.name) return;
+  if(drillProv){
+    const c = findCity(p.name);
+    if(c){
+      selectedCity = c.n;
+      renderCityRow(); renderLine(); saveSel();
+      mapChart.dispatchAction({type:'select', name:p.name});
+    }
+    return;
+  }
+  if(provMap[p.name]){
+    selectedProv = p.name;
+    selectedCity = null;
+    document.getElementById('provChip').textContent = p.name;
+    renderCityRow(); renderLine(); saveSel();
+    if(PROV_CODE[p.name]) drillDown(p.name);     // 27省下钻；直辖市仅选中
+    else { renderMap(); }
+  }
+});
+
+/* ===== 地市 chip 行 ===== */
+function renderCityRow(){
+  const row = document.getElementById('cityRow');
+  const list = CITIES.filter(c => c.p === selectedProv);
+  let html = '<button class="cchip' + (selectedCity ? '' : ' on') + '" data-c="">全省</button>';
+  list.forEach(c => {
+    html += '<button class="cchip' + (selectedCity === c.n ? ' on' : '') + '" data-c="' + c.n + '">' + c.n + '</button>';
+  });
+  row.innerHTML = html;
+  row.querySelectorAll('.cchip').forEach(b => {
+    b.addEventListener('click', () => {
+      selectedCity = b.getAttribute('data-c') || null;
+      renderCityRow();
+      renderLine();
+      saveSel();
+      syncMapCitySelect();
+    });
+  });
+  /* 把选中 chip 滚到可见 */
+  const on = row.querySelector('.cchip.on');
+  if(on) on.scrollIntoView({inline:'center', block:'nearest'});
+}
+
+/* chip/地图选中态双向同步 */
+function syncMapCitySelect(){
+  if(!drillProv) return;
+  const code = PROV_CODE[drillProv];
+  const feats = (geoCache[code] && geoCache[code].features) || [];
+  mapChart.dispatchAction({type:'unselect', name:feats.map(f=>f.properties.name)});
+  if(selectedCity){
+    for(const f of feats){
+      const c = findCity(f.properties.name);
+      if(c && c.n === selectedCity){ mapChart.dispatchAction({type:'select', name:f.properties.name}); break; }
+    }
+  }
+}
+
+function updateMap(i){
+  curIdx = i;
+  mapChart.setOption({series:[{data: drillProv ? provCityData(i) : provData(i)}]});
+  document.getElementById('sliderDate').textContent = DATES[i].slice(5).replace('-','/');
+  const todayIdx = TODAY ? DATES.indexOf(TODAY) : -1;
+  const isFcast = (todayIdx >= 0 && i > todayIdx);
+  const chip = document.getElementById('lvChip');
+  if(isFcast){ chip.textContent = '预报'; chip.style.background = '#dbeafe'; }
+  else { chip.textContent = '实况'; chip.style.background = '#fff'; }
+  document.getElementById('timeSlider').value = i;
+}
+
+/* ============ 两年同轴折线（与桌面版同算法） ============ */
+const lineChart = echarts.init(document.getElementById('line'));
+
+function yearSeries(p, year){
+  const s = (year===2025) ? 0 : 365;
+  const len = (year===2025) ? 365 : T-365;
+  const out = [];
+  for(let i=0;i<len;i++){ out.push({key:MAXX[i], value:p.v[s+i], date:DATES[s+i]}); }
+  return out;
+}
+function buildForecast(p){
+  const y25 = p.v.slice(0,365);
+  const y26 = p.v.slice(365);
+  const A0 = 212;
+  const L = y26.length;
+  const runs = [];
+  for(let i=A0;i<365;i++){
+    const last = runs[runs.length-1];
+    if(last && last.lv===y25[i]) last.dur++;
+    else runs.push({lv:y25[i], dur:1, start:i});
+  }
+  let M25=1; for(let i=A0;i<365;i++) if(y25[i]>M25) M25=y25[i];
+  let lastM=A0; for(let i=364;i>=A0;i--){ if(y25[i]===M25){ lastM=i; break; } }
+  const maxIdx = runs.findIndex(r=>r.start<=lastM && lastM<r.start+r.dur);
+  const decl = runs.slice(maxIdx).map(r=>({lv:r.lv, dur:r.dur}));
+  const curLv = y26[L-1];
+  let R=1;
+  for(let i=L-2;i>=A0 && y26[i]===curLv;i--) R++;
+  let m=-1;
+  for(let k=0;k<decl.length;k++) if(decl[k].lv===curLv) m=k;
+  let lv, rem, k;
+  if(m>=0){ lv=curLv; k=m; rem=Math.max(0, decl[m].dur-R); }
+  else{ lv=curLv; k=-1; rem=2; }
+  const fc = new Array(365).fill(null);
+  for(let i=L;i<365;i++){
+    if(rem<=0){
+      let nk=k;
+      while(nk+1<decl.length && decl[nk+1].lv>=lv) nk++;
+      if(nk+1<decl.length){ k=nk+1; lv=decl[k].lv; rem=decl[k].dur; }
+      else{ lv=Math.max(1,lv-1); rem=(lv===1)?9999:3; }
+    }
+    fc[i]=lv; rem--;
+  }
+  fc[L-1]=curLv;
+  return fc;
+}
+function movingAvg(arr, w){
+  const n = arr.length;
+  const out = new Array(n).fill(null);
+  for(let i=0;i<n;i++){
+    if(arr[i]==null) continue;
+    let s=0, c=0;
+    for(let j=Math.max(0,i-w); j<=Math.min(n-1,i+w); j++){
+      if(arr[j]!=null){ s+=arr[j]; c++; }
+    }
+    out[i] = c ? +(s/c).toFixed(2) : null;
+  }
+  return out;
+}
+
+function anchorListFor(){
+  const list = ANCHORS[selectedProv] || [];
+  if(!selectedCity) return list;
+  return list.filter(a => a.t.indexOf(selectedCity) >= 0 || selectedCity === '北京');
+}
+
+function renderLine(){
+  const src = selectedCity ? cityMap[selectedCity] : provMap[selectedProv];
+  const titleName = selectedCity || selectedProv;
+  document.getElementById('lineTitle').textContent = titleName + ' · 两年对比';
+  if(!src){
+    lineChart.clear();
+    lineChart.setOption({title:{text:'该区域暂无公开监测数据',left:'center',top:'middle',textStyle:{fontSize:12,color:'#9ca3af',fontWeight:400}}});
+    return;
+  }
+  const p = src;
+  const s25 = yearSeries(p, 2025);
+  const s26 = yearSeries(p, 2026);
+  const y25 = s25.map(o=>o.value);
+  const y26 = s26.map(o=>o.value);
+  const d26 = s26.map(o=>o.date);
+  const xData = MAXX;
+  const fcastSeriesData = buildForecast(p);
+  const W = 3;
+  const joined26 = y26.concat(fcastSeriesData.slice(y26.length));
+  const smooth26 = movingAvg(joined26, W);
+  const y26Draw = smooth26.slice(0, y26.length);
+  const y25Draw = movingAvg(y25, W);
+  const fcDraw = new Array(365).fill(null);
+  for(let i=y26.length-1;i<365;i++) fcDraw[i] = smooth26[i];
+
+  lineChart.setOption({
+    tooltip:{
+      trigger:'axis',
+      triggerOn:'click',             /* 手指点按出数据 */
+      confine:true,
+      textStyle:{fontSize:11},
+      formatter: ps => {
+        const key = ps[0].axisValue;
+        const month = +key.slice(0,2);
+        let html = '<b>' + month + '月' + (+key.slice(3)) + '日</b><br>';
+        ps.forEach(q => {
+          const i = q.dataIndex;
+          if(q.seriesName === '2026预估'){
+            const rawAct = (i < y26.length) ? y26[i] : null;
+            const v = rawAct != null ? rawAct : fcastSeriesData[i];
+            if(v==null) return;
+            html += q.marker + ' 2026' + (rawAct!=null?'实测':'预估') + '：' + v + ' 级 · ' + LV[v] + '<br>';
+            return;
+          }
+          if(q.seriesName==='2025年'){
+            const v = y25[i];
+            if(v==null) return;
+            const anc = anchorIn(anchorListFor(), 2025, key);
+            html += q.marker + ' 2025年：' + v + ' 级 · ' + LV[v] + ' <span style="color:#9ca3af">｜' + concText(v, month, selectedProv, 2025) + '</span>';
+            if(anc) html += '<br><span style="color:#cf1322">▸ ' + anc.t + '</span>';
+            html += '<br>';
+          } else {
+            const v = y26[i];
+            if(v==null) return;
+            const anc = anchorIn(anchorListFor(), 2026, key);
+            const isF = (d26[i] > TODAY);
+            html += q.marker + ' 2026年' + (isF?'<span style="color:#2563eb">预报</span>':'') + '：' + v + ' 级 · ' + LV[v] + ' <span style="color:#9ca3af">｜' + concText(v, month, selectedProv, 2026) + '</span>';
+            if(anc) html += '<br><span style="color:#cf1322">▸ ' + anc.t + '</span>';
+            html += '<br>';
+          }
+        });
+        return html;
+      }
+    },
+    legend:{data:['2025年','2026年','2026预估'],top:1,right:4,itemWidth:14,itemHeight:3,textStyle:{fontSize:9}},
+    grid:{left:32,right:8,top:24,bottom:20},
+    xAxis:{
+      type:'category', data:xData, boundaryGap:false,
+      axisLabel:{
+        interval: idx => (+xData[idx].slice(3) === 1) && ((+xData[idx].slice(0,2)) % 2 === 1),
+        formatter: v => (+v.slice(0,2)) + '月',
+        fontSize:8, color:'#6b7280'
+      },
+      axisTick:{show:false}, axisLine:{lineStyle:{color:'#e8eaee'}}
+    },
+    yAxis:{
+      type:'value', min:1, max:5, interval:1,
+      axisLabel:{formatter:v=>LV[v],color:'#6b7280',fontSize:9},
+      splitLine:{lineStyle:{color:'#f3f4f6'}}
+    },
+    series:[
+      {
+        name:'2025年', type:'line', data:y25Draw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2,color:'#9ca3af'}, itemStyle:{color:'#9ca3af'},
+        markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#d1d5db'},
+          label:{fontSize:8,color:'#9ca3af',formatter:'{b}'},
+          data:[{yAxis:3,name:'中(3级)'}]}
+      },
+      {
+        name:'2026年', type:'line', data:y26Draw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2.5,color:'#f59e0b'}, itemStyle:{color:'#f59e0b'}
+      },
+      {
+        name:'2026预估', type:'line', data:fcDraw, smooth:0.7, smoothMonotone:'x', symbol:'none',
+        lineStyle:{width:2, color:'#f59e0b', type:'dashed'},
+        itemStyle:{color:'#f59e0b', opacity:.75},
+        markLine:{silent:true,symbol:'none',lineStyle:{type:'dashed',color:'#fbbf24',opacity:.6},
+          label:{fontSize:8,color:'#b45309',position:'insideStartTop'},
+          data:[{xAxis:MAXX[s26.length], name:(function(){
+            const dFc2 = nextDay(s26[s26.length-1].date);
+            return dFc2.slice(5).replace('-','/') + '起为预估';
+          })()}]}
+      }
+    ]
+  }, true);
+}
+
+/* ============ 时间轴交互 ============ */
+const slider = document.getElementById('timeSlider');
+slider.addEventListener('input', e => { pause(); updateMap(+e.target.value); });
+
+let playing = false, timer = null, speedMs = 110;
+const btnPlay = document.getElementById('btnPlay');
+function pause(){ if(playing){ playing=false; clearInterval(timer); btnPlay.textContent='▶ 播放'; } }
+btnPlay.addEventListener('click', ()=>{
+  if(playing){ pause(); return; }
+  playing = true; btnPlay.textContent='⏸ 暂停';
+  let i = curIdx>=T-1 ? 0 : curIdx+1;
+  updateMap(i);
+  timer = setInterval(()=>{
+    i++;
+    if(i>=T){ pause(); return; }
+    updateMap(i);
+  }, speedMs);
+});
+
+/* ============ 初始化 ============ */
+loadSel();                                 /* 恢复上次关闭时选中的省/市 */
+document.getElementById('provChip').textContent = selectedProv;
+document.getElementById('btnBack').addEventListener('click', backToNational);
+try{ renderMap(); }catch(err){
+  document.getElementById('map').innerHTML = '<p style="padding:40px 12px;color:#9ca3af;font-size:12px">地图初始化失败：'+err+'</p>';
+}
+renderCityRow();
+renderLine();
+updateMap(curIdx);
+/* 缓存省可下钻 → 自动进入该省地市视图 */
+if(PROV_CODE[selectedProv]) drillDown(selectedProv);
+window.addEventListener('resize',()=>{
+  mapChart.resize();
+  if(!drillProv) mapChart.setOption({series:[{zoom:mapZoom()}]});
+  lineChart.resize();
+});
+window.addEventListener('orientationchange',()=>{ setTimeout(()=>{
+  mapChart.resize();
+  if(!drillProv) mapChart.setOption({series:[{zoom:mapZoom()}]});
+  lineChart.resize();
+}, 300); });
+</script>
+</body>
+</html>
