@@ -107,6 +107,14 @@ def main(rebuild=True):
     if fails:
         print('失败:', '; '.join(fails))
     con.close()
+    # 淡季补缺：主源在 11–2 月普遍返回"暂无"（levelCode<0），若不补，地图会大面积灰。
+    # 按"淡季缺口=1 级很低"的口径补齐省级序列（与历史回填一致），保证时间轴逐日连续。
+    if rebuild:
+        try:
+            import fill_offseason
+            fill_offseason.main()
+        except Exception as e:
+            print('淡季补缺失败(不影响主流程): %s' % e)
     if rebuild:
         try:
             rebuild_map.main()

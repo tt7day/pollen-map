@@ -83,6 +83,11 @@ def init_db():
     return con
 
 def backfill(con):
+    # national_2year.json 是生成产物（不入库）。换机/首次部署时它可能不存在，
+    # 此时跳过回填，改由 backfill_history.py 从主源 API 拉近两年真实数据。
+    if not os.path.exists(NAT_JSON):
+        print('跳过 national_2year.json 回填（文件不存在，请用 backfill_history.py 拉取真实历史）')
+        return 0
     with io.open(NAT_JSON, 'r', encoding='utf-8') as f:
         nat = json.load(f)
     # 省会/代表城市 → 省 映射（用 national_2year 的省级序列给该省代表城市回填）
