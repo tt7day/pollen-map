@@ -18,8 +18,20 @@ if [ -z "${RDS_PASS:-}" ] && [ -f "$APP_DIR/.env" ]; then
   done < "$APP_DIR/.env"
 fi
 
-URL=${POLLEN_URL:-https://example.com:9031}
-CERT=${POLLEN_CERT:-/etc/nginx/ssl/example.com.pem}
+# 探测地址与证书：环境变量优先；否则从本机 nginx 实际配置里反查，
+# 避免仓库写死域名（可移植），也避免默认 example.com 导致假告警。
+# 优先找指向本应用容器端口（9032）的那个 server 块，同机可能有多个站点。
+_ngxconf=$(grep -rl 'proxy_pass[^;]*127\.0\.0\.1:9032' /etc/nginx/sites-available/ 2>/dev/null | head -1)
+if [ -n "${_ngxconf:-}" ]; then
+  # grep -v '^\s*#' 排除注释行：配置文件的注释里常提到 ssl_certificate 等关键字
+  _conf=$(grep -v '^[[:space:]]*#' "$_ngxconf")
+  _port=$(echo "$_conf" | grep -oP 'listen\s+\K9\d{3}(?=\s+ssl)' | head -1)
+  _sn=$(echo "$_conf" | grep -oP 'server_name\s+\K[^;]+' | tr ' ' '\n' | grep -v '^_$' | grep -v '^\*' | head -1)
+  _cert=$(echo "$_conf" | grep -oP '^\s*ssl_certificate\s+\K[^;]+' | head -1)
+fi
+
+URL=${POLLEN_URL:-https://${_sn:-example.com}:${_port:-9031}}
+CERT=${POLLEN_CERT:-${_cert:-/etc/nginx/ssl/example.com.pem}}
 
 ok=1; issues=""
 
