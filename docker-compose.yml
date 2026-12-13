@@ -1,7 +1,15 @@
 # pollen-map 花粉过敏风险地图
-# 说明：代码与数据全部落在宿主机当前目录（挂载为容器内 /app），
-#       改代码/改模板后只需 `docker compose restart`，无需重新 build，数据零丢失。
+# 说明：主库为阿里云 RDS MySQL（pollen_map 库），代码在宿主机当前目录（挂载为容器内 /app），
+#       改代码/改模板后只需 `docker compose restart`，无需重新 build。
 #       对外入口交给宿主机 nginx（见 deploy/nginx-pollen-map.conf）。
+#
+# 数据库凭据通过 env_file 读取宿主机 .env（600 权限，不入仓库、不进镜像）。
+# .env 内容示例：
+#   RDS_HOST=rm-xxxx.mysql.cn-beijing.rds.aliyuncs.com
+#   RDS_PORT=3306
+#   RDS_USER=root
+#   RDS_PASS=***
+#   RDS_DB=pollen_map
 services:
   pollen-map:
     build: .
@@ -10,6 +18,8 @@ services:
     restart: unless-stopped
     working_dir: /app
     command: python server.py
+    env_file:
+      - .env
     environment:
       TZ: Asia/Shanghai
       PORT: "9032"
@@ -23,4 +33,4 @@ services:
       interval: 5m
       timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 90s

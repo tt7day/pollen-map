@@ -16,11 +16,11 @@ sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') e
 STATUS = {'last_run': None, 'last_ok': None, 'detail': ''}
 
 def run_fetch():
-    """执行一次 采集→重建（幂等）。"""
+    """执行一次 采集→重建（幂等）。数据库为阿里云 RDS MySQL。"""
     global STATUS
     try:
         # 先 import（模块顶层会 sys.stdout.reconfigure，需在真 stdout 上执行），再接管输出
-        import daily_fetch, rebuild_map
+        import db, daily_fetch, rebuild_map
         import io as _io
         buf = _io.StringIO()
         old = sys.stdout
@@ -76,7 +76,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path in ('/index.html', '/mobile.html', '/echarts.min.js'):
             return super().do_GET()
         if self.path == '/api/status':
-            body = json.dumps({'html_exists': os.path.exists(HTML), **STATUS},
+            # 数据库实时探测（RDS 可能网络抖动），失败不影响页面读取
+            db_ok, db_info = False, 'n/a'
+            try:
+                import db as _db
+                db_ok, db_info = _db.ping()
+            except Exception as e:
+                db_info = str(e)[:120]
+            body = json.dumps({'html_exists': os.path.exists(HTML),
+                               'db_ok': db_ok, 'db': db_info,
+                               **STATUS},
                               ensure_ascii=False).encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')

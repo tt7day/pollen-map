@@ -1,12 +1,25 @@
 #!/bin/bash
 # pollen-map 健康巡检：输出一行 JSON，便于人工查看或自动化解析
 # 用法：bash healthcheck.sh        （退出码 0=正常, 1=异常）
-# 可用环境变量覆盖：POLLEN_URL / POLLEN_CERT / POLLEN_DB
+# 可用环境变量覆盖：POLLEN_URL / POLLEN_CERT / RDS_HOST / RDS_USER / RDS_DB（数据库）
+# RDS_PASS 由 cron 包装脚本或 shell 环境注入
 set -u
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# 凭据补全：cron 环境不会加载 .env，缺失时从同目录 .env 字面解析
+# （不用 source，避免密码中的 $ / ` 被 shell 展开）
+if [ -z "${RDS_PASS:-}" ] && [ -f "$APP_DIR/.env" ]; then
+  while IFS='=' read -r _k _v; do
+    _v=${_v%$'\r'}
+    case "$_k" in
+      RDS_HOST|RDS_PORT|RDS_USER|RDS_PASS|RDS_DB)
+        [ -n "${_v:-}" ] && export "$_k=$_v" ;;
+    esac
+  done < "$APP_DIR/.env"
+fi
+
 URL=${POLLEN_URL:-https://example.com:9031}
 CERT=${POLLEN_CERT:-/etc/nginx/ssl/example.com.pem}
-DB=${POLLEN_DB:-$APP_DIR/pollen.db}
 
 ok=1; issues=""
 
@@ -25,18 +38,30 @@ LAST_OK=$(echo "$ST" | sed -n 's/.*"last_ok": *\([a-z]*\).*/\1/p')
 LAST_OK=${LAST_OK:-null}
 [ "$LAST_OK" = "true" ] || { ok=0; issues="$issues fetch_ok=$LAST_OK;"; }
 
-# 4) 数据是否新鲜（最新日期须 ≥ 今天，允许当天预报到明天）
-FRESH=$(python3 - "$DB" <<'PY' 2>/dev/null
-import sqlite3, sys, datetime as dt
-c = sqlite3.connect(sys.argv[1])
-dmax = c.execute('select max(date) from pollen').fetchone()[0] or ''
-rows = c.execute('select count(*) from pollen').fetchone()[0]
-today = dt.date.today().isoformat()
-print('%s|%d|%s' % (dmax, rows, 'ok' if dmax >= today else 'stale'))
+# 4) 数据新鲜度（查 RDS 实时库）
+FRESH=$(python3 - <<'PY' 2>/dev/null
+import os, sys, datetime as dt, pymysql
+try:
+    c = pymysql.connect(
+        host=os.environ.get('RDS_HOST', 'rm-2ze6oxm2q97v1fhg3.mysql.cn-beijing.rds.aliyuncs.com'),
+        port=int(os.environ.get('RDS_PORT', '3306')),
+        user=os.environ.get('RDS_USER', 'root'),
+        password=os.environ.get('RDS_PASS', ''),
+        database=os.environ.get('RDS_DB', 'pollen_map'), charset='utf8mb4',
+        connect_timeout=8, read_timeout=15)
+    cur = c.cursor()
+    cur.execute('SELECT MAX(date), COUNT(*) FROM pollen')
+    dmax, rows = cur.fetchone()
+    dmax = dmax.isoformat() if dmax else ''
+    today = dt.date.today().isoformat()
+    print('%s|%d|%s' % (dmax, rows or 0, 'ok' if dmax >= today else 'stale'))
+    c.close()
+except Exception:
+    print('||db_error')
 PY
 )
 DMAX=$(echo "$FRESH" | cut -d'|' -f1); ROWS=$(echo "$FRESH" | cut -d'|' -f2); STATE=$(echo "$FRESH" | cut -d'|' -f3)
-[ "$STATE" = "ok" ] || { ok=0; issues="$issues data_stale($DMAX);"; }
+[ "$STATE" = "ok" ] || { ok=0; issues="$issues data_$STATE($DMAX);"; }
 
 # 5) 证书剩余天数
 DAYS=$(python3 - "$CERT" <<'PY' 2>/dev/null

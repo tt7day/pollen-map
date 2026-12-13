@@ -17,12 +17,12 @@
 
 用法：python fill_offseason.py [--dry-run]
 """
-import argparse, os, sqlite3, sys
+import argparse, os, sys
 import datetime as dt
+import db
 
 sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') else None
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
 SRC = 'backfill:national_2year'
 REAL_SRC = ('weather.com.cn:api', 'weather.com.cn:api:history')
 OFF_MONTHS = (11, 12, 1, 2)
@@ -46,8 +46,9 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
 
-    con = sqlite3.connect(DB)
-    cid_of = dict(con.execute('SELECT name, id FROM city'))
+    con = db.Session()
+    cid_of = {name: cid for name, cid in
+              ((r[1], r[0]) for r in con.query('SELECT id, name FROM city'))}
 
     d0 = dt.date.fromisoformat(args.start)
     d1 = dt.date.fromisoformat(args.end)
@@ -67,19 +68,19 @@ def main():
         if not cid:
             print('!! 城市缺失:', cname)
             continue
-        # 该省代表城市的真实序列（含省内其他城市的 max 更妥，但代表城市口径一致）
+        # 该省代表城市的真实序列
         raw = {}
-        for ds, lv in con.execute(
-                "SELECT p.date, p.level FROM pollen p WHERE p.city_id=? "
-                "AND p.source IN (?,?)", (cid,) + REAL_SRC):
-            raw[ds] = lv
+        for ds, lv in con.query(
+                "SELECT p.date, p.level FROM pollen p WHERE p.city_id=%s "
+                "AND p.source IN (%s,%s)", (cid,) + REAL_SRC):
+            raw[ds.isoformat() if hasattr(ds, 'isoformat') else str(ds)] = int(lv)
         # 优先用省级 max 补齐（省内其他城市有值时更全）
         prov_max = {}
-        for ds, lv in con.execute(
+        for ds, lv in con.query(
                 "SELECT p.date, MAX(p.level) FROM pollen p JOIN city c ON c.id=p.city_id "
-                "WHERE c.province=? AND p.source IN (?,?) GROUP BY p.date",
+                "WHERE c.province=%s AND p.source IN (%s,%s) GROUP BY p.date",
                 (prov,) + REAL_SRC):
-            prov_max[ds] = lv
+            prov_max[ds.isoformat() if hasattr(ds, 'isoformat') else str(ds)] = int(lv)
         merged = dict(prov_max)
         merged.update(raw)   # 代表城市自身的值优先
 
@@ -127,10 +128,10 @@ def main():
         con.close()
         return
 
-    con.executemany('INSERT OR REPLACE INTO pollen VALUES(?,?,?,?)', rows)
+    con.upsert_pollen(rows)
     con.commit()
-    n_back = con.execute("SELECT COUNT(*) FROM pollen WHERE source=?", (SRC,)).fetchone()[0]
-    print('写入完成，库内 backfill 行数=%d' % n_back)
+    n_back = con.scalar("SELECT COUNT(*) FROM pollen WHERE source=%s", (SRC,))
+    print('写入完成，库内 backfill 行数=%s' % n_back)
     con.close()
 
 

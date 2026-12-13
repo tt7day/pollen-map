@@ -15,12 +15,14 @@
   python backfill_history.py --start 2025-01-01
   python backfill_history.py --since 2024-12-01 --no-write   # 只看不写
 """
-import argparse, io, json, os, ssl, sqlite3, sys, time, urllib.request
+from __future__ import annotations
+import argparse, io, json, os, ssl, sys, time, urllib.request
 import datetime as dt
+import db
 
 sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') else None
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
+
 API = ('https://graph.weatherdt.com/ty/pollen/v2/hfindex.html'
        '?eletype=1&city=%s&start=%s&end=%s&predictFlag=false')
 UA = {
@@ -60,10 +62,7 @@ def main():
     end = args.end or dt.date.today().isoformat()
     with io.open(os.path.join(BASE, 'city_list.json'), encoding='utf-8') as f:
         cities = json.load(f)
-    if not os.path.exists(DB):
-        raise SystemExit('pollen.db 不存在，请先运行 db_init.py 建表')
-
-    con = sqlite3.connect(DB)
+    con = db.Session()
     total_rows = 0
     ok = fail = 0
     fails = []
@@ -94,7 +93,7 @@ def main():
                 rows.append((d, c['id'], lv, SRC))
                 level_hist[lv] = level_hist.get(lv, 0) + 1
             if not args.no_write:
-                con.executemany('INSERT OR REPLACE INTO pollen VALUES(?,?,?,?)', rows)
+                con.upsert_pollen(rows)
                 con.commit()
             total_rows += len(rows)
             ok += 1
@@ -119,11 +118,9 @@ def main():
             'SELECT MIN(date), MAX(date), COUNT(*) FROM pollen').fetchone()
         ncity = con.execute('SELECT COUNT(DISTINCT city_id) FROM pollen').fetchone()[0]
         print('库内现状: %d 行，%d 城，覆盖 %s ~ %s' % (cnt, ncity, dmin, dmax))
-        con.execute('INSERT INTO fetch_log VALUES(?,?,?)',
-                    (dt.datetime.now().isoformat(timespec='seconds'),
-                     1 if fail == 0 else 0,
-                     'history backfill %s..%s ok=%d fail=%d rows=%d'
-                     % (args.start, end, ok, fail, total_rows)))
+        con.log_fetch(fail == 0,
+                      'history backfill %s..%s ok=%d fail=%d rows=%d'
+                      % (args.start, end, ok, fail, total_rows))
         con.commit()
     con.close()
     return 0 if fail == 0 else 1

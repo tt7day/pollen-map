@@ -9,10 +9,10 @@
 用法：python daily_fetch.py [--no-rebuild]
 幂等：重复执行安全（INSERT OR REPLACE）
 """
-import io, json, os, ssl, sqlite3, sys, time, urllib.request, datetime as dt
+import io, json, os, ssl, sys, time, urllib.request, datetime as dt
 sys.stdout.reconfigure(encoding='utf-8')
+import db
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
 API = 'https://graph.weatherdt.com/ty/pollen/v2/hfindex.html?eletype=1&city=%s&start=%s&end=%s&predictFlag=true'
 UA = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
@@ -43,7 +43,7 @@ def main(rebuild=True):
         import rebuild_map
     with io.open(os.path.join(BASE, 'city_list.json'), encoding='utf-8') as f:
         cities = json.load(f)
-    con = sqlite3.connect(DB)
+    con = db.Session()
     today = dt.date.today()
     start = (today - dt.timedelta(days=8)).isoformat()
     end = today.isoformat()
@@ -60,18 +60,14 @@ def main(rebuild=True):
                 if lc is None or not d or lc < 1:
                     continue
                 rows.append((d, c['id'], int(lc), 'weather.com.cn:api'))
-            # 区分实况/预报：预报无 elenum/createDate 字段
+            # 统计真正新增/变更的行数
             n_new = 0
-            for rec in (data.get('dataList') or []):
-                pass
             for d, cid, lv, src in rows:
-                cur = con.execute('SELECT level FROM pollen WHERE date=? AND city_id=?', (d, cid)).fetchone()
-                if cur is None:
+                row = con.query_one(
+                    'SELECT level FROM pollen WHERE date=%s AND city_id=%s', (d, cid))
+                if row is None or int(row[0]) != lv:
                     n_new += 1
-                elif cur[0] != lv:
-                    # API值更新既有回填值 → 以API为准
-                    n_new += 1
-            con.executemany('INSERT OR REPLACE INTO pollen VALUES(?,?,?,?)', rows)
+            con.upsert_pollen(rows)
             new_rows += n_new
             ok += 1
         except Exception as e:
@@ -79,6 +75,7 @@ def main(rebuild=True):
             fails.append('%s(%s)' % (c['cn'], str(e)[:40]))
             fail_cities.append(c)
         time.sleep(0.3)   # 温和限速
+    con.commit()
     # 应急兜底：仅当主源「大面积失败」（默认 ≥60% 城市请求失败）才启用。
     # 注意：和风是「过敏风险指数」，与天气网的「花粉浓度实测等级」口径不同
     #      （实测平均偏高 2.25 级），只用于断流时保住服务可用性，不可当作等效数据。
@@ -95,12 +92,12 @@ def main(rebuild=True):
         except Exception as e:
             print('备用源兜底异常(不影响主流程): %s' % e)
     # 预报天数统计
-    forecast_rows = con.execute(
-        "SELECT COUNT(*) FROM pollen WHERE date > ? AND source='weather.com.cn:api'", (end,)).fetchone()[0]
-    con.execute('INSERT INTO fetch_log VALUES(?,?,?)',
-                (dt.datetime.now().isoformat(timespec='seconds'), 1 if fail == 0 else 0,
-                 'ok=%d fail=%d new=%d forecast=%d backup=%d %s' % (
-                     ok, fail, new_rows, forecast_rows, fb_rows, ';'.join(fails)[:200] or '-')))
+    forecast_rows = con.scalar(
+        "SELECT COUNT(*) FROM pollen WHERE date > %s AND source='weather.com.cn:api'", (end,))
+    con.log_fetch(fail == 0,
+                  'ok=%d fail=%d new=%d forecast=%d backup=%d %s' % (
+                      ok, fail, new_rows, forecast_rows, fb_rows,
+                      ';'.join(fails)[:200] or '-'))
     con.commit()
     print('采集完成: ok=%d fail=%d 新增/更新=%d 未来预报=%d 备用源兜底=%d' % (
         ok, fail, new_rows, forecast_rows, fb_rows))

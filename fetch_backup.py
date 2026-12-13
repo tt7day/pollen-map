@@ -147,7 +147,7 @@ def run(con, cities):
             data = fetch_city(cfg, c['id'])
             rows = parse(data, c['id'])
             if rows:
-                con.executemany('INSERT OR REPLACE INTO pollen VALUES(?,?,?,?)', rows)
+                con.upsert_pollen(rows)
                 total += len(rows)
         except Exception as e:
             failed.append('%s(%s)' % (c.get('cn', c.get('id')), str(e)[:40]))

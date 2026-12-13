@@ -13,10 +13,10 @@
     预报缺失时该省终点为最后 API 实况日，不强行外推
   - 各省 2026 序列终点日期可以不同（地图时间轴长度 = 全局最长）
 """
-import io, json, os, sqlite3, sys, datetime as dt
+import io, json, os, sys, datetime as dt
+import db
 sys.stdout.reconfigure(encoding='utf-8')
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
 
 # 31 省固定顺序（与已交付版本一致）
 PROV_ORDER = [
@@ -40,73 +40,56 @@ PROV_ADCODE = {
 
 def load_prov_series(con):
     """返回 {省: {日期: 等级}}，API 优先，回填兜底。
-    回填数据按「省」直查（db_init 写入时 city_id 均已挂到省内代表城市，
-    昆明市修复后 id=101290101 也挂在云南省下，按省聚合天然兼容）。"""
+    con 为 db.Session 实例（MySQL）。
+    回填数据按「省」直查（db_init 写入时 city_id 均已挂到省内代表城市）。"""
     prov = {p: {} for p in PROV_ORDER}
-    # 回填主体：省级 max（每省只有 1 个代表城市回填，max 即原值）
-    for d, p, lv in con.execute(
-            "SELECT p.date, c.province, MAX(p.level) FROM pollen p "
-            "JOIN city c ON c.id=p.city_id "
-            "WHERE p.source='backfill:national_2year' "
-            "GROUP BY p.date, c.province"):
-        if p in prov:
-            prov[p][d] = lv
-    # 备用源兜底（和风天气，仅主源失败时写入）——优先于回填，但低于主源 API
-    for d, p, lv in con.execute(
-            "SELECT p.date, c.province, MAX(p.level) FROM pollen p "
-            "JOIN city c ON c.id=p.city_id "
-            "WHERE p.source='qweather:api' AND c.province IS NOT NULL "
-            "GROUP BY p.date, c.province"):
-        if p in prov:
-            prov[p][d] = lv
-    # API 历史回填覆盖（真实历史数据，省级 max；回填仅补其缺口日）
-    for d, p, lv in con.execute(
-            "SELECT p.date, c.province, MAX(p.level) FROM pollen p "
-            "JOIN city c ON c.id=p.city_id "
-            "WHERE p.source='weather.com.cn:api:history' AND c.province IS NOT NULL "
-            "GROUP BY p.date, c.province"):
-        if p in prov:
-            prov[p][d] = lv
-    # API 实况/预报覆盖（省级 max）
-    for d, p, lv in con.execute(
-            "SELECT p.date, c.province, MAX(p.level) FROM pollen p "
-            "JOIN city c ON c.id=p.city_id "
-            "WHERE p.source='weather.com.cn:api' AND c.province IS NOT NULL "
-            "GROUP BY p.date, c.province"):
-        if p in prov:
-            prov[p][d] = lv
+
+    def take(sql):
+        for d, p, lv in con.query(sql):
+            if p in prov and d is not None:
+                prov[p][d.isoformat() if hasattr(d, 'isoformat') else str(d)] = int(lv)
+
+    # 优先级从低到高依次覆盖：回填 → 备用源 → API 历史 → API 实况/预报
+    take("SELECT p.date, c.province, MAX(p.level) FROM pollen p "
+         "JOIN city c ON c.id=p.city_id "
+         "WHERE p.source='backfill:national_2year' "
+         "GROUP BY p.date, c.province")
+    take("SELECT p.date, c.province, MAX(p.level) FROM pollen p "
+         "JOIN city c ON c.id=p.city_id "
+         "WHERE p.source='qweather:api' AND c.province IS NOT NULL "
+         "GROUP BY p.date, c.province")
+    take("SELECT p.date, c.province, MAX(p.level) FROM pollen p "
+         "JOIN city c ON c.id=p.city_id "
+         "WHERE p.source='weather.com.cn:api:history' AND c.province IS NOT NULL "
+         "GROUP BY p.date, c.province")
+    take("SELECT p.date, c.province, MAX(p.level) FROM pollen p "
+         "JOIN city c ON c.id=p.city_id "
+         "WHERE p.source='weather.com.cn:api' AND c.province IS NOT NULL "
+         "GROUP BY p.date, c.province")
     return prov
 
 def load_city_series(con):
     """返回 {城市名: {日期: 等级}}。
-    层级：API 实况/预报 > API 历史回填（backfill_city.py 拉取）。
-    城市级序列用于「按地市展示」；缺口日期由前端用省级值兜底。"""
+    层级：API 实况/预报 > API 历史回填。城市级缺口由前端用省级值兜底。"""
     city = {}
-    for d, cid, lv in con.execute(
-            "SELECT date, city_id, level FROM pollen "
-            "WHERE source='qweather:api'"):
-        city.setdefault(cid, {})[d] = lv
-    for d, cid, lv in con.execute(
-            "SELECT date, city_id, level FROM pollen "
-            "WHERE source='weather.com.cn:api:history'"):
-        city.setdefault(cid, {})[d] = lv
-    for d, cid, lv in con.execute(
-            "SELECT date, city_id, level FROM pollen "
-            "WHERE source='weather.com.cn:api'"):
-        city.setdefault(cid, {})[d] = lv
+    for src in ('qweather:api', 'weather.com.cn:api:history', 'weather.com.cn:api'):
+        for d, cid, lv in con.query(
+                "SELECT date, city_id, level FROM pollen WHERE source=%s", (src,)):
+            key = d.isoformat() if hasattr(d, 'isoformat') else str(d)
+            city.setdefault(cid, {})[key] = int(lv)
     # 映射到城市名
     out = {}
-    for cid, name in con.execute('SELECT id, name FROM city'):
+    for cid, name in con.query('SELECT id, name FROM city'):
         if cid in city:
             out[name] = city[cid]
     return out
 
 def build():
-    con = sqlite3.connect(DB)
+    con = db.Session()
     prov = load_prov_series(con)
     city = load_city_series(con)
-    city_prov = dict(con.execute('SELECT name, province FROM city'))
-    con.close()
+    city_prov = {name: province for _, name, province in
+                 con.query('SELECT id, name, province FROM city')}
 
     today = dt.date.today()
     # 2025-01-01 起始
@@ -146,14 +129,13 @@ def build():
         json.dump(nat, f, ensure_ascii=False, separators=(',', ':'))
 
     # 概览输出
-    con = sqlite3.connect(DB)
     api_end = {}
-    for p, d in con.execute(
+    for p, d in con.query(
             "SELECT c.province, MAX(p.date) FROM pollen p JOIN city c ON c.id=p.city_id "
             "WHERE p.source='weather.com.cn:api' GROUP BY c.province"):
-        api_end[p] = d
-    hist_cnt = con.execute(
-        "SELECT COUNT(DISTINCT city_id) FROM pollen WHERE source='weather.com.cn:api:history'").fetchone()[0]
+        api_end[p] = d.isoformat() if hasattr(d, 'isoformat') else str(d)
+    hist_cnt = con.scalar(
+        "SELECT COUNT(DISTINCT city_id) FROM pollen WHERE source='weather.com.cn:api:history'")
     con.close()
     print('rebuild: %d 天（%s ~ %s），31 省，%d 城（历史回填城市 %d）' % (n, dates[0], dates[-1], len(cities), hist_cnt))
     api_end_s = sorted(api_end.items(), key=lambda x: x[1], reverse=True)[:8]

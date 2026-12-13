@@ -9,11 +9,11 @@
   fetch_log(ts TEXT, ok INTEGER, detail TEXT)                    -- 采集日志
 数据来源：national_2year.json 回填（31省代表值 + 北京锚点）
 """
-import json, io, os, sqlite3, sys, datetime as dt
+import json, io, os, sys, datetime as dt
+import db
 sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') else None
 # 目录跟随脚本位置，避免硬编码路径（原版写死了一个 Windows 目录）
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
 NAT_JSON = os.path.join(BASE, 'national_2year.json')
 
 # 58城市 → 省映射（中国天气网花粉频道覆盖城市）
@@ -65,20 +65,32 @@ ANCHORS_DB = [
   ('2026-09-02','101080101',147,'粒/千mm²','呼和浩特日均147，近十年同期新高','内蒙古气象（公开报道）'),
 ]
 
+DDL = [
+    '''CREATE TABLE IF NOT EXISTS city (
+        id VARCHAR(16) NOT NULL PRIMARY KEY, name VARCHAR(32) NOT NULL,
+        province VARCHAR(32) NOT NULL, KEY idx_province (province)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''',
+    '''CREATE TABLE IF NOT EXISTS pollen (
+        date DATE NOT NULL, city_id VARCHAR(16) NOT NULL, level TINYINT NOT NULL,
+        source VARCHAR(40) NOT NULL DEFAULT '',
+        PRIMARY KEY (date, city_id), KEY idx_city_date (city_id, date), KEY idx_source (source)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''',
+    '''CREATE TABLE IF NOT EXISTS anchor (
+        date DATE NOT NULL, city_id VARCHAR(16) NOT NULL, value DOUBLE NOT NULL,
+        unit VARCHAR(24) NOT NULL DEFAULT '', note VARCHAR(255) NOT NULL DEFAULT '',
+        source VARCHAR(255) NOT NULL DEFAULT '', PRIMARY KEY (date, city_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''',
+    '''CREATE TABLE IF NOT EXISTS fetch_log (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, ts DATETIME NOT NULL,
+        ok TINYINT NOT NULL DEFAULT 0, detail VARCHAR(1000) NOT NULL DEFAULT '',
+        KEY idx_ts (ts)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''',
+]
+
 def init_db():
-    con = sqlite3.connect(DB)
-    con.executescript('''
-    CREATE TABLE IF NOT EXISTS city(
-      id TEXT PRIMARY KEY, name TEXT, province TEXT);
-    CREATE TABLE IF NOT EXISTS pollen(
-      date TEXT, city_id TEXT, level INT, source TEXT,
-      PRIMARY KEY(date, city_id));
-    CREATE TABLE IF NOT EXISTS anchor(
-      date TEXT, city_id TEXT, value REAL, unit TEXT, note TEXT, source TEXT,
-      PRIMARY KEY(date, city_id));
-    CREATE TABLE IF NOT EXISTS fetch_log(
-      ts TEXT, ok INTEGER, detail TEXT);
-    ''')
+    con = db.Session()
+    for ddl in DDL:
+        con.execute(ddl)
     con.commit()
     return con
 
@@ -107,26 +119,27 @@ def backfill(con):
         cid = CITY_ID[cname]
         for d, lv in zip(nat['dates'], p['v']):
             rows.append((d, cid, lv, 'backfill:national_2year'))
-    con.executemany('INSERT OR REPLACE INTO pollen VALUES(?,?,?,?)', rows)
+    con.upsert_pollen(rows)
     con.commit()
     return len(rows)
 
 def main():
     con = init_db()
     # 城市表
-    con.executemany('INSERT OR REPLACE INTO city VALUES(?,?,?)',
+    con.executemany('INSERT INTO city(id,name,province) VALUES(%s,%s,%s) '
+                    'ON DUPLICATE KEY UPDATE name=VALUES(name), province=VALUES(province)',
                     [(cid, n, CITY_PROV[n]) for n, cid in CITY_ID.items()])
     n = backfill(con)
-    con.executemany('INSERT OR REPLACE INTO anchor VALUES(?,?,?,?,?,?)', ANCHORS_DB)
-    con.execute('INSERT INTO fetch_log VALUES(?,?,?)',
-                (dt.datetime.now().isoformat(timespec='seconds'), 1,
-                 'init+backfill %d rows from national_2year.json' % n))
+    con.executemany('INSERT INTO anchor(date,city_id,value,unit,note,source) '
+                    'VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE value=VALUES(value), '
+                    'source=VALUES(source)', ANCHORS_DB)
+    con.log_fetch(True, 'init+backfill %d rows from national_2year.json' % n)
     con.commit()
     # 概览
-    cnt = con.execute('SELECT COUNT(*) FROM pollen').fetchone()[0]
-    cities = con.execute('SELECT COUNT(*) FROM city').fetchone()[0]
-    anchors = con.execute('SELECT COUNT(*) FROM anchor').fetchone()[0]
-    dmin, dmax = con.execute('SELECT MIN(date), MAX(date) FROM pollen').fetchone()
+    cnt = con.scalar('SELECT COUNT(*) FROM pollen')
+    cities = con.scalar('SELECT COUNT(*) FROM city')
+    anchors = con.scalar('SELECT COUNT(*) FROM anchor')
+    dmin, dmax = con.query_one('SELECT MIN(date), MAX(date) FROM pollen')
     print('DB=%s' % DB)
     print('cities=%d pollen_rows=%d anchors=%d dates=%s..%s' % (cities, cnt, anchors, dmin, dmax))
     con.close()

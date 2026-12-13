@@ -15,12 +15,12 @@
 输出结构与原版一致：{'dates':[..], 'provinces':[{'n':省,'v':[..]}]}
 用法：python build_national_json.py [--start 2025-01-01] [--end 2026-12-13]
 """
-import argparse, io, json, os, sqlite3, sys
+import argparse, io, json, os, sys
+import db
 import datetime as dt
 
 sys.stdout.reconfigure(encoding='utf-8') if hasattr(sys.stdout, 'reconfigure') else None
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, 'pollen.db')
 OUT = os.path.join(BASE, 'national_2year.json')
 
 PROV_ORDER = [
@@ -53,16 +53,16 @@ def main():
         d += dt.timedelta(days=1)
     n = len(dates)
 
-    con = sqlite3.connect(DB)
+    con = db.Session()
     # 真实省级序列：省内各城 MAX（仅真实数据源，排除自身回填）
     real = {p: {} for p in PROV_ORDER}
-    for ds, p, lv in con.execute(
+    for ds, p, lv in con.query(
             "SELECT p.date, c.province, MAX(p.level) FROM pollen p "
             "JOIN city c ON c.id=p.city_id "
             "WHERE p.source IN ('weather.com.cn:api','weather.com.cn:api:history') "
             "AND c.province IS NOT NULL GROUP BY p.date, c.province"):
         if p in real:
-            real[p][ds] = lv
+            real[p][ds.isoformat() if hasattr(ds, 'isoformat') else str(ds)] = int(lv)
     con.close()
 
     provinces = []
